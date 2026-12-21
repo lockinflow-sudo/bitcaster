@@ -9,14 +9,22 @@ import android.view.View
 
 internal class Resin(context: Context) : View(context) {
     private var board: Bitmap? = null
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = paint(w, h)
+
+    /** Draws the board again in the current skin. */
+    fun redraw() {
+        paint(width, height)
+        invalidate()
+    }
+
+    private fun paint(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         val density = resources.displayMetrics.density
         board = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
             val canvas = Canvas(it)
             canvas.scale(density, density)
             Circuit(canvas).board(w / density, h / density, corner = screenCorner())
-            canvas.drawColor(0x27100c24.toInt())
+            canvas.drawColor(ti(0x27100c24.toInt()))
         }
     }
 

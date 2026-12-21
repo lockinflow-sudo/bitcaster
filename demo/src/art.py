@@ -100,17 +100,7 @@ def planes(tile, nes):
     return bytes(low + high) if nes else bytes(b for pair in zip(low, high) for b in pair)
 
 
-def build(name, nes, w, h, keys, **layout):
-    tiles = [planes([[0] * 8] * 8, nes)] + [planes(glyph(c, colour), nes) for colour in (1, 2, 3) for c in CHARS]
-    px, pal = scene(w, h, **layout)
-    board = []
-    for ty in range(h // 8):
-        for tx in range(w // 8):
-            tile = planes([px[ty * 8 + y][tx * 8:tx * 8 + 8] for y in range(8)], nes)
-            if tile not in tiles:
-                tiles.append(tile)
-            board.append(tiles.index(tile))
-    assert len(tiles) <= 256, len(tiles)
+def build(name, nes, w=None, h=None, keys=None, **layout):
     sprites = b''
     for legs in LEGS:
         art = rows(BODY + legs)
@@ -127,15 +117,21 @@ def build(name, nes, w, h, keys, **layout):
         return [0 if c == ' ' else base + CHARS.index(c) for c in s]
 
     if nes:
-        attributes = [0] * 64
-        for y in range(0, h // 8, 2):
-            for x in range(0, w // 8, 2):
-                attributes[y // 4 * 8 + x // 4] |= pal[y][x] << (y // 2 % 2 * 4 + x // 2 % 2 * 2)
-        out('map', board + attributes)
-        out('tiles', b''.join(tiles).ljust(4096, b'\0') + sprites.ljust(4096, b'\0'))
+        import course
+        course.draw(FONT, glyph, planes, rows, sprites, out, CHARS)
         period = lambda hz, step: round(1789773 / (step * hz)) - 1
         notes = [period(f, 32) for f in TUNE] + [period(f, 16) for f in (JUMP, GEM1, GEM2)]
     else:
+        tiles = [planes([[0] * 8] * 8, nes)] + [planes(glyph(c, colour), nes) for colour in (1, 2, 3) for c in CHARS]
+        px, pal = scene(w, h, **layout)
+        board = []
+        for ty in range(h // 8):
+            for tx in range(w // 8):
+                tile = planes([px[ty * 8 + y][tx * 8:tx * 8 + 8] for y in range(8)], nes)
+                if tile not in tiles:
+                    tiles.append(tile)
+                board.append(tiles.index(tile))
+        assert len(tiles) <= 256, len(tiles)
         pad = lambda cells: [c for y in range(h // 8) for c in cells[y * 20:y * 20 + 20] + [0] * 12]
         out('map', pad(board))
         out('attributes', pad([p for row in pal for p in row]))
@@ -143,13 +139,13 @@ def build(name, nes, w, h, keys, **layout):
         out('sprites', sprites)
         notes = [2048 - round(131072 / f) for f in [*TUNE, JUMP, GEM1, GEM2]]
     out('notes', b''.join(n.to_bytes(2, 'little') for n in notes))
-    out('hud', text(HUD1, 1) + text(HUD2, 25))
-    out('keys', [keys.get(k, 0) for k in KEYS])
-    print(f'{name}: {len(tiles)} background tiles')
+    if not nes:
+        out('hud', text(HUD1, 1) + text(HUD2, 25))
+        out('keys', [keys.get(k, 0) for k in KEYS])
+        print(f'{name}: {len(tiles)} background tiles')
 
 
 os.makedirs('build', exist_ok=True)
-build('nes', True, 256, 240, dict(R=1, L=2, D=4, U=8, START=16, SEL=32, B=64, A=128), ground=192, hills=112, title_y=40,
-      platforms=[(48, 112, 152), (144, 208, 120)], layers=((10, 88, 50, 3), (8, 64, 34, 2), (5, 48, 18, 1)))
+build('nes', True)
 build('gbc', False, 160, 144, dict(R=1, L=2, U=4, D=8, A=16, B=32, SEL=64, START=128), ground=112, hills=64, title_y=20,
       platforms=[(24, 64, 80), (88, 136, 56)], layers=((6, 80, 34, 3), (4, 64, 24, 2), (2, 48, 14, 1)))

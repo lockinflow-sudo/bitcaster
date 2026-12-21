@@ -5,7 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Bundle
+import android.util.Log
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import kotlin.math.roundToInt
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -66,10 +72,45 @@ object Tv {
 
 /** The TV's own screen: just the game, full screen on black. The phone shows the gamepad. */
 class TvScreen(context: Context, display: Display) : Presentation(context, display) {
-    val frame: FrameLayout = FrameLayout(getContext()).apply { setBackgroundColor(Color.BLACK) }
+    private val frame: FrameLayout = FrameLayout(getContext()).apply { setBackgroundColor(Color.BLACK) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 30) window?.setPreferMinimalPostProcessing(true)
         setContentView(frame)
     }
+
+    private var limit = 1080
+
+    fun attachGame(view: SurfaceView, height: Int) {
+        limit = height
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                val hz = display.refreshRate
+                val rate = if (hz in 49f..51f || hz in 99f..101f) 50f else 60f
+                if (Build.VERSION.SDK_INT >= 30 && holder.surface.isValid) {
+                    runCatching { holder.surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
+                }
+                if (BuildConfig.DEBUG) Log.d("BitCasterPerf", "TV ${width}x$height at $hz Hz, requested $rate fps")
+            }
+        })
+        frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resizeGame(limit) }
+        frame.addView(view, FrameLayout.LayoutParams(-1, -1))
+        resizeGame(limit)
+    }
+
+    fun resizeGame(height: Int) {
+        limit = height
+        if (frame.width <= 0 || frame.height <= 0) return
+        val (w, h) = tvBuffer(frame.width, frame.height, limit)
+        (frame.getChildAt(0) as? SurfaceView)?.holder?.setFixedSize(w, h)
+    }
+}
+
+// Limit the GL buffer only. The presentation continues to fill the display.
+internal fun tvBuffer(width: Int, height: Int, limit: Int): Pair<Int, Int> {
+    val scale = minOf(1.0, limit.toDouble() / height, limit * 16.0 / (9 * width))
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }

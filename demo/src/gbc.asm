@@ -1,4 +1,4 @@
-; Robot Hop for Game Boy Color. Assemble with build.sh. nes.s is the same game for NES.
+; Robot Hop for Game Boy Color. Assemble with build.sh.
 
 DEF PAD_RIGHT  EQU $01
 DEF PAD_LEFT   EQU $02

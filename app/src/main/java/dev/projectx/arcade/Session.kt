@@ -1,5 +1,7 @@
 package dev.projectx.arcade
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -46,8 +48,13 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
     }
 
     private fun capture(): Snapshot? {
+        val started = SystemClock.elapsedRealtimeNanos()
         val state = runCatching { view.serializeState(false) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
         val ram = runCatching { view.serializeSRAM(false) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        if (BuildConfig.DEBUG) {
+            val micros = (SystemClock.elapsedRealtimeNanos() - started) / 1000
+            Log.d("BitCasterPerf", "Recovery capture ${state.size} bytes in $micros µs")
+        }
         return Snapshot(state, ram).also { latest = it }
     }
 
@@ -60,9 +67,17 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
         val ok = source == null || restore(source)
         if (ok && source == files.handoff) withContext(Games.io) { files.handoff.delete() }
         ready = true
-        refresh()
+        if (latest == null) refresh()
         return ok
     }
+
+    /** FCEUmm enables Four Score when either extra port has a Gamepad. */
+    suspend fun fourScore(enabled: Boolean) = onCore {
+        // RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1) or RETRO_DEVICE_NONE.
+        val type = if (enabled) 0x201 else 0
+        for (port in 2..3) view.setControllerType(port, type)
+        true
+    } == true
 
     suspend fun refresh() {
         if (ready) onCore { capture() }

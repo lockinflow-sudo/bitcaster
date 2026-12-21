@@ -6,7 +6,7 @@
 
 ![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
 
-BitCaster plays NES, Game Boy and Game Boy Color games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
+BitCaster plays NES, Game Boy, Game Boy Color, SNES and PlayStation games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 
 > BitCaster is an early project. It's made for Android phones and should run on tablets too, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
@@ -38,6 +38,8 @@ Tap **+ Add** and choose a file:
 | NES | `.nes` |
 | Game Boy | `.gb` |
 | Game Boy Color | `.gbc` |
+| SNES | `.sfc`, `.smc` |
+| PlayStation | `.cue` with its `.bin` tracks (pick them together), `.bin`, `.chd`, `.pbp` |
 | Several games at once | `.zip` |
 
 BitCaster copies each game into its own storage and leaves your original alone. **Uninstalling BitCaster deletes its copies and your saves.**
@@ -89,7 +91,7 @@ What we'd like to tackle next:
 
 - Better support for more devices, TVs and controllers
 - [Smartwatches as controllers](docs/smartwatch.md)
-- [More consoles](docs/adding-a-console.md), starting with SNES and PlayStation
+- [More consoles](docs/adding-a-console.md)
 - [An iPhone and iPad version](docs/apple.md)
 
 ## More
@@ -100,4 +102,4 @@ What we'd like to tackle next:
 
 ## License
 
-BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) and the FCEUmm and Gambatte emulator cores, which have [their own licenses](docs/cores.md). BitCaster isn't affiliated with Nintendo.
+BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) and the FCEUmm, Gambatte, Snes9x and PCSX ReARMed emulator cores, which have [their own licenses](docs/cores.md). BitCaster isn't affiliated with Nintendo or Sony.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Downloads the emulator cores (NES: FCEUmm, Game Boy/Color: Gambatte) into app/src/main/jniLibs/<abi>/ and
+# Downloads the emulator cores (NES: FCEUmm, Game Boy/Color: Gambatte, SNES: Snes9x, PlayStation: PCSX ReARMed) into app/src/main/jniLibs/<abi>/ and
 # checks them against cores.sha256. arm64-v8a is for phones; x86_64 is for an emulator on a computer.
 # See docs/cores.md for where they come from and how to update them.
 set -euo pipefail
-url=${CORES_URL:-https://github.com/lockinflow-sudo/bitcaster/releases/download/cores-1}
+url=${CORES_URL:-https://github.com/lockinflow-sudo/bitcaster/releases/download/cores-2}
 cd "$(dirname "$0")/.."
 sums=$PWD/scripts/cores.sha256
 libs=app/src/main/jniLibs

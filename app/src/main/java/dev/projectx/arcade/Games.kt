@@ -14,8 +14,11 @@ object Games {
     fun saves(context: Context) = File(context.filesDir, "saves").apply { mkdirs() }
     fun system(context: Context) = File(context.filesDir, "system").apply { mkdirs() }
 
-    fun list(context: Context): List<File> =
-        dir(context).listFiles().orEmpty().filter { Console.forFile(it) != null }.sortedBy { it.name.lowercase() }
+    fun list(context: Context): List<File> {
+        val files = dir(context).listFiles().orEmpty().filter { Console.forFile(it) != null }
+        val tracks = tracksIn(files)
+        return files.filter { it.name !in tracks }.sortedBy { it.name.lowercase() }
+    }
 
     // Serialization, migration and deletion share one ordered queue across activity recreations.
     val io = Executors.newSingleThreadExecutor().asCoroutineDispatcher()

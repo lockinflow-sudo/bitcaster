@@ -17,27 +17,30 @@ internal object Keys {
             "Q-32 12 -32 9 V-9 Q-32 -12 -29 -12 H-15 Q-12 -12 -12 -15 V-29 Q-12 -32 -9 -32Z"
     )
     val triangle = Path().apply { moveTo(-5f, -20f); lineTo(0f, -26f); lineTo(5f, -20f); close() }
+    /** The PlayStation triangle, centred on its middle. */
+    val shape = Path().apply { moveTo(0f, -12f); lineTo(12f, 9f); lineTo(-12f, 9f); close() }
 }
 
 internal fun Circuit.sockets(l: PadLayout) {
     val d = l.pad
-    dot(d.cx, d.cy, d.w / 2 + 8, 0x9e090918)
-    dot(d.cx, d.cy, d.w / 2 + 8, 0x70c4a6fb, 2.8f)
+    dot(d.cx, d.cy, d.w / 2 + 8, t(0x9e090918))
+    dot(d.cx, d.cy, d.w / 2 + 8, t(0x70c4a6fb), 2.8f)
     dot(d.cx, d.cy, d.w / 2 + 3, 0xff0b0a12, 2f)
-    for (key in listOf(l.a, l.b)) {
+    for (key in listOfNotNull(l.a, l.b, l.x, l.y)) {
         val r = key.w / 2
-        dot(key.cx, key.cy, r + 7, 0x88121124)
-        dot(key.cx, key.cy, r + 7, 0x8ccaaaf3, 1.8f)
+        dot(key.cx, key.cy, r + 7, t(0x88121124))
+        dot(key.cx, key.cy, r + 7, t(0x8ccaaaf3), 1.8f)
         dot(key.cx, key.cy + 2, r + 4, 0x55ffffff)
         dot(key.cx, key.cy, r + 4, 0xff030308)
     }
 }
 
-internal fun Circuit.face(key: Box, a: Boolean, press: Float, accent: Long) = at(key.cx, key.cy, key.w / 70f) {
-    val top = if (a) 0xffbcffef else 0xffe4d6ff
-    val mid = if (a) 0xff33e2c8 else 0xff997dff
-    val lo = if (a) 0xff0a958e else 0xff6741dc
-    val base = if (a) 0xff004a4e else 0xff341778
+internal fun Circuit.face(key: Box, name: String, a: Boolean, press: Float, accent: Long) = at(key.cx, key.cy, key.w / 70f) {
+    val shades = if (a) Skins.faces.a else Skins.faces.b
+    val top = shades[0]
+    val mid = shades[1]
+    val lo = shades[2]
+    val base = shades[3]
     if (press > 0f) {
         glow(0f, 0f, 55f, accent and 0x99ffffff)
         dot(0f, 0f, 37f, accent)
@@ -50,9 +53,8 @@ internal fun Circuit.face(key: Box, a: Boolean, press: Float, accent: Long) = at
         dot(0f, 0f, 30f, 0x68ffffff, 1f)
         arc(31.7f, 217f, 78f, 0xbeffffff, 2.4f)
         arc(29f, 22f, 90f, top, 1.8f)
-        val name = if (a) "A" else "B"
-        label(name, 0f, 2.5f, 29f, 0x44000000)
-        label(name, 0f, .8f, 29f, 0xfff8ffff)
+        if (!symbol(name, 0f, 2.5f, 0x44000000)) label(name, 0f, 2.5f, 29f, 0x44000000)
+        if (!symbol(name, 0f, .8f, 0xfff8ffff)) label(name, 0f, .8f, 29f, 0xfff8ffff)
     }
 }
 
@@ -91,4 +93,16 @@ internal fun Circuit.lever(key: Box, name: String, press: Float, accent: Long) =
         box(-17f, y - 1.4f, 34f, 2.8f, 1.4f, 0xff101115)
         label(name, 0f, 15f, 12f, 0xffefedff)
     }
+}
+
+/** Draws the PlayStation shapes as lines, since fonts draw these symbols at very different sizes. */
+private fun Circuit.symbol(name: String, x: Float, y: Float, color: Long): Boolean {
+    when (name) {
+        "△" -> at(x, y) { path(Keys.shape, color, 3.4f) }
+        "○" -> dot(x, y, 11f, color, 3.4f)
+        "✕" -> { line(x - 10, y - 10, x + 10, y + 10, color, 3.4f); line(x - 10, y + 10, x + 10, y - 10, color, 3.4f) }
+        "□" -> box(x - 10, y - 10, 20f, 20f, 1.5f, color, 3.4f)
+        else -> return false
+    }
+    return true
 }
