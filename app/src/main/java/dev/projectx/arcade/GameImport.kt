@@ -7,8 +7,10 @@ import java.util.zip.ZipFile
 
 /** Caps on what one import may write. A small ZIP can otherwise expand to fill the phone. */
 internal data class ImportLimits(
-    /** NES and Game Boy games are a few MB at most; anything far bigger isn't one. */
+    /** Cartridge games are a few MB at most; anything far bigger isn't one. */
     val game: Long = 32L * 1024 * 1024,
+    /** A PlayStation disc is up to about 800 MB, a little less as a compressed image. */
+    val disc: Long = 1024L * 1024 * 1024,
     val archive: Long = 128L * 1024 * 1024,
     val unpacked: Long = 256L * 1024 * 1024,
     val games: Int = 1000,
@@ -59,8 +61,9 @@ internal class GameImport(private val library: File, private val limits: ImportL
     /** Keeps one game unless it is empty or implausibly large. Returns the bytes written while finding out. */
     private fun save(input: InputStream, target: File): Long {
         val part = File(target.parentFile!!.parentFile, "part")
-        val size = copy(input, part, limits.game)
-        if (size in 1..limits.game) check(part.renameTo(target)) else part.delete()
+        val limit = if (Console.forFile(target)?.disc == true) limits.disc else limits.game
+        val size = copy(input, part, limit)
+        if (size in 1..limit) check(part.renameTo(target)) else part.delete()
         return size
     }
 

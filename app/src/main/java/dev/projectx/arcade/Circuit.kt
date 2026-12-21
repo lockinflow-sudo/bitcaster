@@ -8,6 +8,10 @@ enum class Player(val ink: Int) {
     P1(0xff62ffe0.toInt()), P2(0xffff8566.toInt()), P3(0xffffd857.toInt()), P4(0xffc7a2ff.toInt())
 }
 
+// P1 always has the host touchscreen. Preserve port numbers across gaps.
+internal fun guestBadges(seats: List<String?>) =
+    Player.entries.filterIndexed { port, _ -> port > 0 && seats.getOrNull(port) != null }
+
 internal object Shell {
     const val FALLBACK = 36f
     /** Centre of a corner screw: tucked into the rounded corner, clear of the inner rim. */
@@ -111,7 +115,7 @@ internal class Circuit(private var canvas: Canvas? = null) {
 
     private fun chip(x: Float, y: Float, w: Float, h: Float) {
         box(x, y, w, h, 3f, 0xff080817)
-        box(x + 3, y + 3, w - 6, h - 6, 2f, 0xff242339)
+        box(x + 3, y + 3, w - 6, h - 6, 2f, t(0xff242339))
         dot(x + 8, y + 8, 2f, 0xff696881)
         for (i in 1 until (w / 5).toInt()) for (j in listOf(y - 5, y + h)) {
             box(x + 5 * i, j, 2.6f, 5f, .45f, 0xffa79fac)
@@ -122,8 +126,8 @@ internal class Circuit(private var canvas: Canvas? = null) {
     }
 
     private fun bolt(x: Float, y: Float) = at(x, y) {
-        dot(0f, 0f, 11f, 0x44998be1)
-        dot(0f, 0f, 11f, 0x77c3a2fc, 1f)
+        dot(0f, 0f, 11f, t(0x44998be1))
+        dot(0f, 0f, 11f, t(0x77c3a2fc), 1f)
         dot(0f, 1f, 7.8f, 0x99000000)
         dot(0f, 0f, 6f, shader = fade(-6f, 12f, 0xffe1e1ee, 0xff575765, 0xff98949c, 0xff303039))
         c.rotate((x * y) % 85)
@@ -134,14 +138,14 @@ internal class Circuit(private var canvas: Canvas? = null) {
     /** corner is the phone screen's own corner radius in dp, so the shell's rim and screws follow the glass. */
     fun board(w: Float, h: Float, layout: PadLayout? = null, corner: Float = Shell.FALLBACK) {
         val random = Random(711)
-        c.drawColor(0xff221f40.toInt())
+        c.drawColor(ti(0xff221f40.toInt()))
         for (i in 0..(w / 10).toInt()) {
             val x = i * 10f
             val turn = random.nextFloat() * 42 - 21
             val y = h * random.nextFloat()
             path(Path().apply {
                 moveTo(x, 0f); lineTo(x, y); lineTo(x + turn, y + 30); lineTo(x + turn, h)
-            }, 0x526f76a1, 1.1f)
+            }, t(0x526f76a1), 1.1f)
         }
         repeat((w * h / 1500).toInt()) {
             val x = 14f + random.nextFloat() * (w - 28)
@@ -150,7 +154,7 @@ internal class Circuit(private var canvas: Canvas? = null) {
                 dot(x, y, 3.1f, 0xff0f0b1b)
                 dot(x, y, 3.1f, 0xffa696ac, 1f)
             } else {
-                box(x, y, 9f, 4f, .7f, if (it % 2 == 0) 0xff171629 else 0xffa38e7b)
+                box(x, y, 9f, 4f, .7f, if (it % 2 == 0) t(0xff171629) else 0xffa38e7b)
                 box(x, y, 2f, 4f, .5f, 0xffb6acbb)
                 box(x + 7, y, 2f, 4f, .5f, 0xffb6acbb)
             }
@@ -166,49 +170,49 @@ internal class Circuit(private var canvas: Canvas? = null) {
                     path(Path().apply {
                         moveTo(0f, dy); lineTo(dx - 35, dy); lineTo(dx, dy - 35)
                         lineTo(dx, -88f); lineTo(dx - 34, -122f)
-                    }, if (i % 3 == 0) 0xffbcaaa9 else 0xff928cc3, 1f)
+                    }, if (i % 3 == 0) t(0xffbcaaa9) else t(0xff928cc3), 1f)
                     dot(dx - 34, -122f, 2f, 0xff161621)
                 }
             }
         }
         chip(38f, mid - 144, 54f, 36f)
         chip(w - 78, mid + 72, 40f, 34f)
-        repeat(29) { box(w / 2 - 84 + it * 6, h - 23, 3f, 8f, .5f, 0xffefb688) }
         val socket = if (layout == null || layout.wide) 95f else layout.pad.h / 2 + 28
         for (x in listOf(33f, w - 33f)) for (y in listOf(mid - socket, mid + socket)) {
             dot(x, y, 10f, 0xff131122)
-            dot(x, y, 10f, 0xffb0a3f0, 1.5f)
+            dot(x, y, 10f, t(0xffb0a3f0), 1.5f)
             dot(x, y, 7.5f, shader = fade(y - 7, 15f, 0xff515370, 0xff0c0d1d))
             dot(x, y, 3.8f, 0xffc1aab6)
         }
-        box(0f, 0f, w, h, 0f, shader = fade(0f, h, 0x7a734ce7, 0x72332064, 0x75403267, 0x75100c2c))
+        box(0f, 0f, w, h, 0f, shader = fade(0f, h, t(0x7a734ce7), t(0x72332064), t(0x75403267), t(0x75100c2c)))
         box(0f, 0f, w, h, 0f, shader = LinearGradient(0f, 0f, w, 0f,
-            longArrayOf(0x30d0b5ff, 0x02ffffff, 0x30130021, 0x129986ff, 0x32bb83ff).ints(), null, Shader.TileMode.CLAMP))
+            longArrayOf(t(0x30d0b5ff), 0x02ffffff, t(0x30130021), t(0x129986ff), t(0x32bb83ff)).ints(), null, Shader.TileMode.CLAMP))
         for (edge in listOf(0f, w)) {
-            glow(edge, h * .43f, 160f, 0x889959ff)
-            glow(edge, h * .75f, 120f, 0x996333ef)
+            glow(edge, h * .43f, 160f, t(0x889959ff))
+            glow(edge, h * .75f, 120f, t(0x996333ef))
             val inner = if (edge == 0f) 24f else w - 24
             box(min(edge, inner), 0f, 24f, h, 0f, shader = LinearGradient(edge, 0f, inner, 0f,
-                longArrayOf(0x99170938, 0x50bb90ff, 0x008b56d9).ints(), null, Shader.TileMode.CLAMP))
+                longArrayOf(t(0x99170938), t(0x50bb90ff), t(0x008b56d9)).ints(), null, Shader.TileMode.CLAMP))
         }
-        box(3f, 3f, w - 6, h - 6, maxOf(corner - 3, 12f), 0x66dfd0ff, 3f)
-        box(10f, 10f, w - 20, h - 20, maxOf(corner - 10, 8f), 0x7d0b0729, 3f)
+        box(3f, 3f, w - 6, h - 6, maxOf(corner - 3, 12f), t(0x66dfd0ff), 3f)
+        box(10f, 10f, w - 20, h - 20, maxOf(corner - 10, 8f), t(0x7d0b0729), 3f)
         val k = Shell.screw(corner)
         for (x in listOf(k, w - k)) for (y in listOf(k, h - k)) bolt(x, y)
-        // Landscape: a speaker grille faces the ••• key across the screen.
-        if (layout != null && layout.wide) at(layout.select.cx, layout.menu.cy) {
+        // Landscape: a speaker grille faces the ••• key across the screen. Shoulder keys take its place.
+        if (layout != null && layout.wide && layout.shoulders.isEmpty()) at(layout.select.cx, layout.menu.cy) {
             for (i in -3..3) {
                 val width = 46f - kotlin.math.abs(i) * 9
-                box(-width / 2, i * 7f - 2.2f, width, 4.4f, 2.2f, 0xff100a23)
-                box(-width / 2, i * 7f - 2.2f, width, 4.4f, 2.2f, 0xff8a75c6, 1f)
+                box(-width / 2, i * 7f - 2.2f, width, 4.4f, 2.2f, t(0xff100a23))
+                box(-width / 2, i * 7f - 2.2f, width, 4.4f, 2.2f, t(0xff8a75c6), 1f)
             }
         }
     }
 
-    fun bezel(l: PadLayout, player: Player, casting: Boolean = false) {
+    fun bezel(l: PadLayout, player: Player, casting: Boolean = false, remote: Boolean = false,
+        assigned: Boolean = !remote, guests: List<Player> = emptyList()) {
         val b = l.bezel
         val accent = player.ink.toLong()
-        glow(b.cx, b.bottom, b.w * .56f, 0x50cb56ff)
+        glow(b.cx, b.bottom, b.w * .56f, t(0x50cb56ff))
         val s = l.screen
         // Like a handheld's glass: round on top, and at the bottom only as round as still keeps the
         // whole (rectangular) game picture inside the inner edge.
@@ -225,13 +229,19 @@ internal class Circuit(private var canvas: Canvas? = null) {
         at(b.cx, (s.y + b.y) / 2, min(1f, b.w / 208f)) {
             mark(0f, 0f, 11f)
         }
-        at(b.x + 20, (s.y + b.y) / 2, min(1f, b.w / 208f)) {
+        // Leave room for the logo on narrow landscape bezels.
+        val scale = min(1f, b.w / 208f)
+        val step = if (guests.isEmpty()) 0f else min(27f, (b.w / (2 * scale) - 60) / guests.size)
+        at(b.x + 20 * scale, (s.y + b.y) / 2, scale) {
             dot(0f, 0f, 6f, 0xff030308)
             glow(0f, 0f, 11f, 0x805fffe0)
             dot(0f, 0f, 3f, accent)
-            label(player.name, 18f, 0f, 10f, accent, true)
+            label(if (assigned) player.name else "PAD", 18f, 0f, 10f, accent, true)
+            guests.forEachIndexed { index, guest ->
+                label(guest.name, 18f + (index + 1) * step, 0f, 10f, guest.ink.toLong(), true)
+            }
         }
-        at(b.right - 25, (s.y + b.y) / 2, min(1f, b.w / 208f)) {
+        if (!remote) at(b.right - 25, (s.y + b.y) / 2, min(1f, b.w / 208f)) {
             cast(0f, 0f, 17f, casting, 0xaaeeeeee)
         }
     }

@@ -2,7 +2,7 @@
 # Builds both versions of Robot Hop into demo/. Needs Python 3, cc65 (ca65, ld65) and RGBDS (rgbasm, rgblink, rgbfix).
 set -euo pipefail
 cd "$(dirname "$0")"
-python3 art.py
+python3 -B art.py
 ca65 nes.s -o build/nes.o
 ld65 -C nes.cfg build/nes.o -o "../Robot Hop.nes"
 rgbasm -o build/gbc.o gbc.asm

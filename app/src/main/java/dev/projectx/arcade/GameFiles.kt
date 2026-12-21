@@ -10,14 +10,49 @@ enum class Console(
     val aspect: Float,
     /** Vertical displacement of each face button in button diameters. */
     val buttonRise: Float,
+    val style: PadStyle = PadStyle.TWO,
+    /** Disc images are far bigger than cartridges. */
+    val disc: Boolean = false,
 ) {
+    // The enum names are part of save filenames. Never rename one.
     NES("NES", "libfceumm_libretro_android.so", setOf("nes", "fds", "unf", "unif"), 4f / 3, 0f),
-    GAME_BOY("Game Boy", "libgambatte_libretro_android.so", setOf("gb", "gbc", "dmg"), 10f / 9, .32f);
+    GAME_BOY("Game Boy", "libgambatte_libretro_android.so", setOf("gb", "gbc", "dmg"), 10f / 9, .32f),
+    SNES("SNES", "libsnes9x_libretro_android.so", setOf("sfc", "smc"), 4f / 3, 0f, PadStyle.SNES),
+    // A .cue sheet is the game and its .bin tracks sit beside it. A lone .bin plays games with one track.
+    PLAYSTATION("PlayStation", "libpcsx_rearmed_libretro_android.so", setOf("chd", "pbp", "cue", "bin"), 4f / 3, 0f,
+        PadStyle.PLAYSTATION, disc = true);
+
+    // Large states stall emulation during serialization. Pause and display handoffs still capture immediately.
+    internal val recoveryIntervalMs get() = when (this) {
+        PLAYSTATION, SNES -> 15_000L
+        NES, GAME_BOY -> 3_000L
+    }
+
+    /** Four-button systems are played in landscape only. */
+    val landscape get() = style.diamond
 
     companion object {
         fun forFile(file: File): Console? = entries.firstOrNull { file.extension.lowercase() in it.extensions }
     }
 }
+
+/**
+ * The .bin tracks a .cue sheet names, without folders. Empty for anything else. Only .bin files count,
+ * so a sheet can never hide or delete another game.
+ */
+fun cueTracks(cue: File): List<String> {
+    if (!cue.extension.equals("cue", true) || !cue.isFile || cue.length() > 64 * 1024) return emptyList()
+    return cue.readLines().mapNotNull { line ->
+        val text = line.trim()
+        if (!text.startsWith("FILE ", ignoreCase = true)) return@mapNotNull null
+        val rest = text.substring(5).trim()
+        val name = if (rest.startsWith('"')) rest.substring(1).substringBefore('"') else rest.substringBefore(' ')
+        name.substringAfterLast('/').substringAfterLast('\\').takeIf { it.endsWith(".bin", ignoreCase = true) }
+    }.distinct()
+}
+
+/** Tracks that belong to a .cue sheet in the same folder. They aren't games of their own. */
+fun tracksIn(games: List<File>): Set<String> = games.flatMap(::cueTracks).toSet()
 
 fun importName(path: String): String? {
     val name = path.substringAfterLast('/').substringAfterLast('\\')
@@ -64,7 +99,13 @@ class GameFiles(private val root: File, val game: File) {
         for (file in listOf(quick, auto, sram, handoff, art)) {
             check(!file.exists() || file.delete())
         }
+        // Keep a track that another .cue sheet still uses.
+        val folder = game.parentFile
+        val others = folder?.listFiles()?.filter { it != game && it.extension.equals("cue", true) }.orEmpty()
+        val shared = tracksIn(others)
+        val tracks = cueTracks(game).filter { it !in shared && it != game.name }.map { File(folder, it) }
         check(game.delete())
+        for (track in tracks) check(!track.exists() || track.delete())
     }
 }
 

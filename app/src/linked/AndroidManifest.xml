@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application>
+        <processes>
+            <process android:process="${applicationId}">
+                <deny-permission android:name="android.permission.INTERNET" />
+            </process>
+            <process android:process=":link" />
+        </processes>
+        <service android:name=".VideoService" android:process=":link" android:exported="false" />
+        <activity android:name=".ControllerActivity" android:process=":link" />
+    </application>
+</manifest>

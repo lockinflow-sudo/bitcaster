@@ -12,7 +12,7 @@ import org.junit.rules.TemporaryFolder
 
 class GameImportTest {
     @get:Rule val temp = TemporaryFolder()
-    private val limits = ImportLimits(game = 1000, archive = 100_000, unpacked = 200_000, games = 5)
+    private val limits = ImportLimits(game = 1000, disc = 5000, archive = 100_000, unpacked = 200_000, games = 5)
 
     private fun zip(vararg entries: Pair<String, ByteArray>) = ByteArrayOutputStream().also { bytes ->
         ZipOutputStream(bytes).use { out ->
@@ -46,6 +46,13 @@ class GameImportTest {
 
     @Test fun sameNameInTwoFoldersCountsOnce() {
         assertEquals(listOf("Game.nes"), add("pack.zip", zip("US/Game.nes" to byteArrayOf(1), "EU/Game.nes" to byteArrayOf(2))))
+    }
+
+    @Test fun discImagesMayBeLargerThanCartridges() {
+        assertEquals(listOf("Disc.chd"), add("Disc.chd", ByteArray(4000)))
+        assertEquals(emptyList<String>(), add("Big.sfc", ByteArray(4000)))
+        assertEquals(emptyList<String>(), add("Huge.pbp", ByteArray(6000)))
+        assertEquals(listOf("Disc.chd"), library())
     }
 
     @Test fun skipsAnOversizedGameAndKeepsTheRest() {

@@ -1,7 +1,6 @@
 package dev.projectx.arcade
 
 import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -16,13 +15,15 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
 
 internal val mint = Player.P1.ink
-internal val muted = 0xffc3bbdf.toInt()
+internal val muted get() = ti(0xffc3bbdf.toInt())
 internal val danger = 0xffffa19e.toInt()
-internal val panel = 0xff211b38.toInt()
+internal val panel get() = ti(0xff211b38.toInt())
 internal fun Context.dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
 internal fun Context.toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 internal fun Context.label(s: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) =
@@ -48,6 +49,14 @@ internal fun View.tap(action: () -> Unit) {
         context.round(Color.WHITE, 16))
 }
 
+/** Uses the whole screen. A swipe from the edge brings the system bars back for a moment. */
+internal fun Activity.hideBars() {
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+        hide(WindowInsetsCompat.Type.systemBars())
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+}
+
 internal fun View.safePadding() {
     ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
         val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -57,11 +66,20 @@ internal fun View.safePadding() {
 }
 
 /** A scrollable bottom sheet also fits short landscape windows and large system fonts. */
-internal class Sheet(private val owner: Activity, title: String, detail: String? = null) : Dialog(owner) {
+internal class Sheet(private val owner: Activity, title: String, detail: String? = null) : androidx.activity.ComponentDialog(owner) {
     private val column = LinearLayout(owner).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(owner.dp(16), owner.dp(16), owner.dp(16), owner.dp(16))
-        background = owner.round(0xff18142b.toInt(), 24, 0xff63548b.toInt())
+        background = owner.round(ti(0xff18142b.toInt()), 24, ti(0xff63548b.toInt()))
+        addView(owner.label(title, 21f, Color.WHITE, true).apply {
+            setPadding(owner.dp(10), 0, owner.dp(10), owner.dp(6))
+            maxLines = 2
+        })
+    }
+    private val scroll = ScrollView(owner)
+    private var fixed = 0
+    private val upOnBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { back?.invoke() }
     }
 
     init {
@@ -78,27 +96,43 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
                 true
             } else false
         }
-        column.addView(owner.label(title, 21f, Color.WHITE, true).apply {
-            setPadding(owner.dp(10), 0, owner.dp(10), owner.dp(6))
-            maxLines = 2
-        })
+        onBackPressedDispatcher.addCallback(upOnBack)
         if (detail != null) column.addView(owner.label(detail, 14f, muted).apply {
             setPadding(owner.dp(10), 0, owner.dp(10), owner.dp(10))
         })
-        setContentView(ScrollView(owner).apply {
+        fixed = column.childCount
+        setContentView(scroll.apply {
             safePadding()
             addView(column)
         })
     }
 
+    private val heading get() = column.getChildAt(0) as TextView
+
+    /** Back calls this instead of closing the sheet while it is set. */
+    var back: (() -> Unit)? = null
+        set(value) {
+            field = value
+            upOnBack.isEnabled = value != null
+        }
+
+    /** Replaces everything below the title, for a sheet that moves between pages. */
+    fun page(title: String) {
+        heading.text = title
+        column.removeViews(fixed, column.childCount - fixed)
+        scroll.scrollTo(0, 0)
+    }
+
     fun control(view: View) { column.addView(view, MATCH_PARENT, WRAP_CONTENT) }
 
-    fun option(name: String, color: Int = Color.WHITE, enabled: Boolean = true, action: () -> Unit) {
+    /** [close] false keeps the sheet open, for buttons that move between pages. */
+    fun option(name: String, color: Int = Color.WHITE, enabled: Boolean = true, close: Boolean = true,
+        action: () -> Unit) {
         val button = owner.label(name, 16f, if (color == mint) panel else color, true).apply {
             minHeight = owner.dp(48)
             setPadding(owner.dp(16), owner.dp(8), owner.dp(16), owner.dp(8))
             background = owner.round(if (color == mint) mint else panel, 14)
-            if (enabled) tap { dismiss(); action() } else alpha = .45f
+            if (enabled) tap { if (close) dismiss(); action() } else alpha = .45f
         }
         column.addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
     }

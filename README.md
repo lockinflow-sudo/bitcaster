@@ -6,9 +6,9 @@
 
 ![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
 
-BitCaster plays NES, Game Boy and Game Boy Color games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
+BitCaster plays NES, Game Boy, Game Boy Color, SNES and PlayStation games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 
-> BitCaster is an early project. It's made for Android phones and should run on tablets too, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
+> BitCaster is an early project. It runs on Android phones and tablets, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
 <p align="center">
   <img src="docs/images/library.png" width="24%" alt="The game library, with cartridges on a shelf and a resume slot">
@@ -23,7 +23,9 @@ BitCaster plays NES, Game Boy and Game Boy Color games. You can use touch, a Blu
 2. Open it and allow installs from your browser if Android asks.
 3. Open BitCaster and add a game.
 
-You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify.
+**SNES, PlayStation and multiplayer are newer than 0.2.9.** Until the next release, [build BitCaster yourself](#build-it-yourself) to use them.
+
+You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).
 
 ## Bring your own ROMs
 
@@ -38,6 +40,8 @@ Tap **+ Add** and choose a file:
 | NES | `.nes` |
 | Game Boy | `.gb` |
 | Game Boy Color | `.gbc` |
+| SNES | `.sfc`, `.smc` |
+| PlayStation | `.cue` with its `.bin` tracks (pick them together), `.bin`, `.chd`, `.pbp` |
 | Several games at once | `.zip` |
 
 BitCaster copies each game into its own storage and leaves your original alone. **Uninstalling BitCaster deletes its copies and your saves.**
@@ -53,8 +57,15 @@ This uses Android's wireless display feature, called Smart View on Samsung devic
 | Device | TV | What works |
 | --- | --- | --- |
 | Samsung Galaxy S24 Ultra | Roku TV | Playing and casting |
+| OnePlus 8T | Not tested | Playing |
+| Amazon Fire 7 with LineageOS | Not tested | NES, with a 32-bit build |
 
 Tried it on something else? [Send a device report](https://github.com/lockinflow-sudo/bitcaster/issues/new/choose) and we'll add it.
+
+<p align="center">
+  <img src="docs/images/tablet.png" width="49%" alt="Robot Hop on a tablet in landscape, with controls on both sides">
+  <img src="docs/images/library-landscape.png" width="49%" alt="The game library on a tablet-sized screen in landscape">
+</p>
 
 ## Make it fit your device
 
@@ -89,7 +100,7 @@ What we'd like to tackle next:
 
 - Better support for more devices, TVs and controllers
 - [Smartwatches as controllers](docs/smartwatch.md)
-- [More consoles](docs/adding-a-console.md), starting with SNES and PlayStation
+- [More consoles](docs/adding-a-console.md)
 - [An iPhone and iPad version](docs/apple.md)
 
 ## More
@@ -100,4 +111,8 @@ What we'd like to tackle next:
 
 ## License
 
-BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) and the FCEUmm and Gambatte emulator cores, which have [their own licenses](docs/cores.md). BitCaster isn't affiliated with Nintendo.
+BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) and the FCEUmm, Gambatte, Snes9x and PCSX ReARMed emulator cores, which have [their own licenses](docs/cores.md).
+
+**The Snes9x core, which plays SNES games, is free for non-commercial use only**, under the [Snes9x license](app/src/main/assets/licenses/snes9x.txt). Don't sell BitCaster, or anything that includes it, with that core inside. To use BitCaster commercially, build it without Snes9x.
+
+The app shows every license in **Settings → Licenses**. BitCaster isn't affiliated with Nintendo or Sony.

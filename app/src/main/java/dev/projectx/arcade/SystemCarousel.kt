@@ -24,7 +24,7 @@ internal class SystemCarousel(context: Context, private val select: (Console?) -
     }
 
     init {
-        background = context.round(0xff0c0c1b.toInt(), 12, 0xff49455f.toInt())
+        background = context.round(ti(0xff0c0c1b.toInt()), 12, ti(0xff49455f.toInt()))
         clipToOutline = true
         gravity = Gravity.CENTER
         setPadding(0, 0, 0, context.dp(15))
@@ -85,7 +85,7 @@ internal class SystemCarousel(context: Context, private val select: (Console?) -
     override fun dispatchDraw(canvas: Canvas) {
         brush.draw(canvas) {
             at(width / 2f, height / 2f, resources.displayMetrics.density) {
-                glow(0f, 0f, 105f, 0x384c7298)
+                glow(0f, 0f, 105f, t(0x384c7298))
                 val y = height / resources.displayMetrics.density / 2 - 10f
                 for (i in systems.indices) {
                     val x = (i - (systems.size - 1) / 2f) * 16
@@ -102,13 +102,17 @@ private class SystemCard(context: Context, val center: Boolean) : Instrument(con
     var system: Console? = null
 
     override fun Circuit.paint(w: Float, h: Float) {
-        val size = if (center) 19f else 12f
-        val scale = minOf((w - 6) / 120, (h - size - 10) / 80, if (center) 1.2f else .68f)
+        // Grows past its phone size only on screens with room for a taller carousel.
+        val grow = (h / 141).coerceIn(1f, 1.6f)
+        val size = (if (center) 19f else 12f) * grow
+        val scale = minOf((w - 6) / 120, (h - size - 10) / 80, (if (center) 1.2f else .68f) * grow)
         val cy = h / 2 - size * .55f
         at(w / 2, cy, scale) {
             when (system) {
                 Console.NES -> nes()
                 Console.GAME_BOY -> handheld()
+                Console.SNES -> roundPad()
+                Console.PLAYSTATION -> gripPad()
                 null -> {
                     at(10f, -7f, .8f) { c.rotate(10f); nes() }
                     at(-9f, 6f, .75f) { c.rotate(-12f); handheld() }
@@ -139,6 +143,47 @@ private class SystemCard(context: Context, val center: Boolean) : Instrument(con
         box(-16f, -3f, 31f, 11f, 2f, 0xffdad8e3)
         repeat(2) { box(-11f + it * 13, 1f, 8f, 3f, 1f, 0xff242331) }
         box(20f, -13f, 28f, 3f, 1f, 0xffff526b)
+    }
+
+    /** A rounded gamepad with four face buttons in a diamond and shoulder keys along the top. */
+    private fun Circuit.roundPad() {
+        box(-46f, -25f, 18f, 8f, 3f, 0xff6c6880)
+        box(28f, -25f, 18f, 8f, 3f, 0xff6c6880)
+        box(-54f, -18f, 108f, 46f, 23f, 0xff79768b)
+        box(-54f, -21f, 108f, 46f, 23f, 0xffd8d6e2)
+        cross(-30f, 2f, .78f)
+        box(-10f, 4f, 8f, 3f, 1.5f, 0xff6c6880)
+        box(3f, 4f, 8f, 3f, 1.5f, 0xff6c6880)
+        val colors = longArrayOf(0xff8f7bff, 0xffff526b, 0xffffd857, 0xff3fd6b4)
+        for ((i, p) in listOf(0f to -11f, 10f to -1f, 0f to 9f, -10f to -1f).withIndex()) {
+            dot(30f + p.first, 1f + p.second, 5.2f, colors[i])
+        }
+    }
+
+    /** A gamepad with two grips, four face buttons and two pairs of shoulder keys. */
+    private fun Circuit.gripPad() {
+        for (side in intArrayOf(-1, 1)) at(0f, 0f) {
+            c.scale(side.toFloat(), 1f)
+            box(24f, -27f, 22f, 6f, 3f, 0xff56536a)
+            box(24f, -22f, 22f, 6f, 3f, 0xff6c6880)
+            box(22f, -4f, 28f, 40f, 14f, 0xff79768b)
+            box(22f, -7f, 28f, 40f, 14f, 0xffc9c7d4)
+        }
+        box(-50f, -19f, 100f, 34f, 14f, 0xff79768b)
+        box(-50f, -22f, 100f, 34f, 14f, 0xffc9c7d4)
+        cross(-32f, -5f, .66f)
+        box(-12f, -9f, 9f, 3f, 1.5f, 0xff3b3a4c)
+        box(3f, -9f, 9f, 3f, 1.5f, 0xff3b3a4c)
+        for (x in listOf(-14f, 14f)) {
+            dot(x, 8f, 7f, 0xff3b3a4c)
+            dot(x, 8f, 4.6f, 0xff252433)
+        }
+        for ((x, y) in listOf(32f to -14f, 41f to -5f, 32f to 4f, 23f to -5f)) dot(x, y, 4.4f, 0xff2a2938)
+        val ink = 0xfff5f2ff
+        at(32f, -14f, .23f) { path(Keys.shape, ink, 6f) }
+        dot(41f, -5f, 2.2f, ink, 1.2f)
+        line(30.3f, 2.3f, 33.7f, 5.7f, ink, 1.2f); line(30.3f, 5.7f, 33.7f, 2.3f, ink, 1.2f)
+        box(21.2f, -6.8f, 3.6f, 3.6f, .4f, ink, 1.2f)
     }
 
     private fun Circuit.handheld() {

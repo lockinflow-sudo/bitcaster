@@ -8,6 +8,8 @@ internal class LibraryGame(val files: GameFiles) {
     val badge = when (console) {
         Console.NES -> "NES"
         Console.GAME_BOY -> if (files.game.extension.equals("gbc", true)) "GBC" else "GB"
+        Console.SNES -> "SNES"
+        Console.PLAYSTATION -> "PS1"
     }
     val lastPlayed = if (files.auto.isFile) files.auto.lastModified() else 0L
     val saved get() = lastPlayed > 0L

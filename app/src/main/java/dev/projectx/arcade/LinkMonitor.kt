@@ -88,6 +88,9 @@ internal class LinkMonitor(
         }
         // Input redraws early. Replace the pending tick, or each press would add another one.
         removeCallbacks(tick)
-        if (running) postDelayed(tick, 45L)
+        if (running) {
+            val active = now - blips[(index + blips.lastIndex) % blips.size] < 1100
+            postDelayed(tick, if (active) 100L else 1000L)
+        }
     }
 }

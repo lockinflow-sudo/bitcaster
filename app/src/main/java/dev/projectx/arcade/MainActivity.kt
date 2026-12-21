@@ -38,63 +38,98 @@ class MainActivity : ComponentActivity() {
     private lateinit var noMatches: View
     private var searching = false
     private val compact get() = resources.configuration.screenHeightDp < 620
+    /** Side by side in landscape, where height is short, so the system bars hide as they do in games. */
+    private val split get() = resources.configuration.run {
+        screenWidthDp >= 540 && (compact || screenWidthDp > screenHeightDp)
+    }
     private val closeSearch by lazy { onBackPressedDispatcher.addCallback(this, false) { setSearch(false) } }
     private lateinit var list: ListView
     private val rows = Rows()
     private var library = emptyList<LibraryGame>()
     private var filter: Console? = null
     private var sheet: Sheet? = null
+    private var board: Resin? = null
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
     private val listener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = showTv()
         override fun onDisplayRemoved(id: Int) = showTv()
         override fun onDisplayChanged(id: Int) = showTv()
     }
-    private val pick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) lifecycleScope.launch {
-            val result = withContext(Games.io) { runCatching { Games.import(this@MainActivity, uri) } }
+    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) lifecycleScope.launch {
+            // A .cue sheet comes with its .bin tracks, so several files can be picked at once.
+            val result = withContext(Games.io) {
+                runCatching {
+                    val added = uris.flatMap { Games.import(this@MainActivity, it) }
+                    val library = Games.list(this@MainActivity)
+                    added.filter { it in library } to added.any { it !in library }
+                }
+            }
             result.exceptionOrNull()?.let {
                 toast(if (it is ImportTooLarge) "That ZIP is too large. Try adding fewer games at once."
                     else "Couldn’t read that file. Nothing was added.")
                 return@launch
             }
-            val games = result.getOrThrow()
-            if (games.isNotEmpty()) {
+            val (games, tracks) = result.getOrThrow()
+            if (games.isNotEmpty() || tracks) {
                 filter = null
                 setSearch(false)
             }
             refresh()
-            when (games.size) {
-                0 -> toast("Pick a .nes, .gb, .gbc or .zip file.")
-                1 -> play(games.first())
-                else -> toast("Added ${games.size} games")
+            val missing = games.firstOrNull { cue -> cueTracks(cue).any { !File(cue.parentFile, it).isFile } }
+            when {
+                missing != null -> toast("Also add the .bin files for ${missing.nameWithoutExtension}.")
+                games.isEmpty() && tracks -> toast("Added the disc tracks.")
+                else -> when (games.size) {
+                    0 -> toast("Pick a .nes, .gb, .gbc, .sfc, .smc, .cue, .bin, .chd, .pbp or .zip file.")
+                    1 -> play(games.first())
+                    else -> toast("Added ${games.size} games")
+                }
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Skins.load(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         filter = Console.entries.find { it.name == savedInstanceState?.getString("filter") }
         searching = savedInstanceState?.getBoolean("searching") == true
         val root = FrameLayout(this)
-        val resin = Resin(this)
+        val resin = Resin(this).also { board = it }
         root.addView(resin)
         val safe = FrameLayout(this)
         root.addView(safe)
+        // The page fills the screen, up to a width that is still easy to scan.
+        val screenW = resources.configuration.screenWidthDp
+        val screenH = resources.configuration.screenHeightDp
+        if (split) hideBars()
+        val widest = dp(if (split) 1280 else 840)
         val page = object : LinearLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val width = minOf(MeasureSpec.getSize(widthMeasureSpec), dp(if (compact) 660 else 580))
+                val width = minOf(MeasureSpec.getSize(widthMeasureSpec), widest)
+                // Side by side, the carousel takes the height the header, search and tallest resume slot leave free.
+                if (split) {
+                    // The last 16dp keeps the panel inside the shell's rim.
+                    val used = dp(48 + 48 + 8 + 24 + ContactStrip.rowHeight(Console.PLAYSTATION, 74) + 8 + 16)
+                    val free = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom - used
+                    val next = free.coerceIn(dp(82), dp(300))
+                    if (carousel.layoutParams.height != next) {
+                        carousel.layoutParams.height = next
+                        carousel.requestLayout()
+                    }
+                }
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
             }
         }.apply { orientation = LinearLayout.VERTICAL }
-        val split = compact && resources.configuration.screenWidthDp >= 540
         if (split) page.orientation = LinearLayout.HORIZONTAL
         safe.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER_HORIZONTAL))
         ViewCompat.setOnApplyWindowInsetsListener(safe) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+            // The same on both sides, so a camera cutout on one side doesn't push the page off centre.
+            val side = maxOf(bars.left, bars.right)
+            view.setPadding(side, bars.top, side, maxOf(bars.bottom, keyboard.bottom))
             // Keep the screw heads below the clock without resizing the board when the IME opens.
             val params = resin.layoutParams as FrameLayout.LayoutParams
             if (params.topMargin != bars.top) {
@@ -102,10 +137,15 @@ class MainActivity : ComponentActivity() {
                 resin.layoutParams = params
             }
             // The sections sit inside the rim, between the corner screws, never on top of them.
-            val clear = dp(Shell.clear(view.screenCorner()).toInt())
+            // Side by side, the page moves in from the edges to clear them, so it can use the full height.
+            val inner = resources.displayMetrics.widthPixels - 2 * side
+            val margin = side + (inner - minOf(inner, widest)) / 2
+            val screws = dp(Shell.clear(view.screenCorner()).toInt())
+            val edge = if (split) maxOf(dp(18), screws - margin) else dp(18)
+            val clear = if (margin + edge >= screws) 0 else screws
             val bottom = if (keyboard.bottom > bars.bottom) dp(if (compact) 6 else 12)
                 else maxOf(dp(if (compact) 6 else 12), clear - bars.bottom)
-            page.setPadding(dp(18), maxOf(dp(if (compact) 4 else 12), clear), dp(18), bottom)
+            page.setPadding(edge, maxOf(dp(if (compact) 4 else 12), clear), edge, bottom)
             insets
         }
         top = column().apply {
@@ -113,8 +153,13 @@ class MainActivity : ComponentActivity() {
             isFocusableInTouchMode = true
             setPadding(dp(10), 0, dp(10), dp(8))
         }
+        // Centred top to bottom when it fits, and scrolls when it doesn't. Tall screens line it up with the shelf.
         if (split) page.addView(ScrollView(this).apply {
-            addView(this@MainActivity.top)
+            isFillViewport = true
+            addView(FrameLayout(context).apply {
+                addView(this@MainActivity.top, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT,
+                    if (compact) Gravity.CENTER_VERTICAL else Gravity.TOP))
+            })
         }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         else page.addView(top)
         val shelf = column()
@@ -130,12 +175,11 @@ class MainActivity : ComponentActivity() {
             filter = it
             showResults(true)
         }
-        val height = resources.configuration.screenHeightDp
-        top.addView(carousel, LinearLayout.LayoutParams(MATCH_PARENT,
-            dp(if (compact) 82 else (height / 5).coerceIn(112, 156))).apply { topMargin = dp(8) })
+        val carouselH = if (compact) 82 else (screenH / 5).coerceIn(112, if (screenW >= 600) 220 else 156)
+        top.addView(carousel, LinearLayout.LayoutParams(MATCH_PARENT, dp(carouselH)).apply { topMargin = dp(8) })
         dock = column()
         top.addView(dock)
-        count = label("", 16f, Color.WHITE, true).apply {
+        count = label("", 16f, 0xffefedff.toInt(), true).apply {
             letterSpacing = .05f
             setPadding(dp(6), dp(10), 0, dp(6))
             isVisible = false
@@ -164,14 +208,24 @@ class MainActivity : ComponentActivity() {
 
     private fun header() = FrameLayout(this).apply {
         addView(ConsoleMark(context).apply { contentDescription = "BitCaster, Player 1" }, MATCH_PARENT, dp(48))
-        addView(label("⚙︎", 26f, muted, true).apply {
-            gravity = Gravity.CENTER
-            contentDescription = "Settings"
+        addView(SettingsKey(context).apply {
             tap {
-                sheet = settings(TiltSensor(this@MainActivity), help = ::howToPlay).also { it.show() }
+                val before = Skins.summary to Skins.color
+                sheet = settings(TiltSensor(this@MainActivity), help = ::howToPlay, controller = ::useAsController,
+                    restyle = { board?.redraw() }) {
+                    requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this@MainActivity))
+                    // Panels, cartridges and keys take the new skin when the library is built again.
+                    if (Skins.summary to Skins.color != before) recreate()
+                }.also { it.show() }
             }
         }, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END))
         addView(newCastKey(), FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END).apply { marginEnd = dp(44) })
+    }
+
+    private fun useAsController() {
+        // The controller can run in its own process, which may hold an old copy of the setting.
+        startActivity(Intent(this, ControllerActivity::class.java)
+            .putExtra(ControllerActivity.EXTRA_ROTATE, AutoRotate.enabled(this)))
     }
 
     private fun howToPlay() {
@@ -210,6 +264,8 @@ class MainActivity : ComponentActivity() {
                     setPadding(dp(6), dp(9), dp(6), dp(19))
                 })
                 addView(hardwareKey("+  Add game", true).apply { tap { chooseFile() } }, MATCH_PARENT, dp(54))
+                addView(hardwareKey("Use as controller").apply { tap { useAsController() } },
+                    LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
                 addView(label(".nes    .gb    .gbc    .zip", 14f, muted).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(14), 0, 0)
@@ -222,7 +278,7 @@ class MainActivity : ComponentActivity() {
         gravity = Gravity.CENTER_VERTICAL
         val field = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = round(0xff0b0a16.toInt(), 11, 0xff514e6b.toInt())
+            background = round(ti(0xff0b0a16.toInt()), 11, ti(0xff514e6b.toInt()))
         }
         addView(field, LinearLayout.LayoutParams(0, dp(48), 1f))
         field.addView(SearchKey(context).apply {
@@ -283,9 +339,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The setting may have changed in a game.
+        requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this))
         displays.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         showTv()
         refresh()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Sheets, the keyboard and other apps can leave the bars showing.
+        if (hasFocus && split) hideBars()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -346,7 +410,7 @@ class MainActivity : ComponentActivity() {
             }, MATCH_PARENT, dp(24))
             dock.addView(ContactStrip(this, resume = true).apply {
                 bind(game, { play(game.files.game, true) }, { gameOptions(game) })
-            }, MATCH_PARENT, dp(74))
+            }, MATCH_PARENT, dp(ContactStrip.rowHeight(game.console, 74)))
         }
         count.isVisible = hasGames
         count.text = getString(if (searching) R.string.search_count else R.string.library_count, result.shelf.size)
@@ -379,6 +443,7 @@ class MainActivity : ComponentActivity() {
             val strip = convertView as? ContactStrip ?: ContactStrip(this@MainActivity).apply {
                 layoutParams = AbsListView.LayoutParams(MATCH_PARENT, dp(81))
             }
+            strip.layoutParams.height = dp(ContactStrip.rowHeight(game.console, 81))
             strip.bind(game, { play(game.files.game) }, { gameOptions(game) })
             return strip
         }

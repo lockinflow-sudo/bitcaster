@@ -1,5 +1,6 @@
 package dev.projectx.arcade
 
+import android.content.pm.ActivityInfo
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -14,6 +15,13 @@ class ArcadeTest {
             for (wide in listOf(false, true)) {
                 val safe = if (wide) Box(36f, 24f, h - 60f, w - 44f) else Box(0f, 36f, w.toFloat(), h - 68f)
                 val layout = checkBounds(safe)
+                for (guests in 0..3) {
+                    val area = layout.playerArea(guests)
+                    assertTrue(area.contains(layout.bezel.x + 38f, layout.bezel.y + 12f))
+                    assertTrue(area.right < layout.bezel.cx)
+                    assertEquals(layout.screen.y, area.bottom, .01f)
+                    assertTrue(area.right <= layout.bezel.right - 50)
+                }
                 assertTrue(layout.pad.w >= 150f - .01f || safe.h < 290)
                 assertTrue(layout.a.w >= 64f - .01f || safe.h < 290)
                 assertTrue(layout.b.w == layout.a.w)
@@ -68,8 +76,107 @@ class ArcadeTest {
         assertEquals(l.pad.cx - l.bezel.x, l.bezel.right - l.start.cx, .01f)
     }
 
-    private fun checkBounds(safe: Box, aspect: Float = 4f / 3, top: Float = 0f, window: Box? = null): PadLayout {
-        val layout = PadLayout.fit(safe, aspect, top, window, if (aspect == Console.GAME_BOY.aspect) Console.GAME_BOY.buttonRise else 0f)
+    @Test fun fourButtonPadsFitEverySizeInLandscape() {
+        for (style in listOf(PadStyle.SNES, PadStyle.PLAYSTATION)) {
+            for ((w, h) in listOf(320 to 568, 360 to 640, 360 to 800, 384 to 854, 412 to 915, 480 to 960, 768 to 1024)) {
+                val safe = Box(36f, 24f, h - 60f, w - 44f)
+                val l = checkBounds(safe, style = style, window = Box(0f, 0f, h.toFloat(), w.toFloat()))
+                assertEquals(style.shoulders.size, l.shoulders.size)
+                val faces = listOf(l.x!!, l.a, l.b, l.y!!)
+                // North, east, south, west around one centre, beside the screen.
+                assertEquals(l.x.cx, l.b.cx, .01f)
+                assertEquals(l.y.cy, l.a.cy, .01f)
+                assertTrue(l.x.cy < l.a.cy && l.a.cx > l.x.cx && l.y.cx < l.x.cx)
+                assertTrue(faces.all { it.x >= l.bezel.right })
+                assertTrue(faces.all { it.w >= 48f - .01f } || safe.h < 290)
+                for (shoulder in l.shoulders) assertTrue(shoulder.bottom <= minOf(l.pad.y, l.x.y))
+                assertTrue(l.shoulders[0].cx < l.bezel.x && l.shoulders[1].cx > l.bezel.right)
+                assertTrue(l.select.y > l.pad.bottom && l.start.y > l.b.bottom && l.menu.y > l.b.bottom)
+                assertEquals(h / 2f, l.screen.cx, .01f)
+            }
+        }
+    }
+
+    @Test fun landscapeStaysCentredBesideACameraCutout() {
+        // An S24 Ultra held either way up, a phone with a deeper cutout, and a tablet with none.
+        for ((window, cutout) in listOf(Box(0f, 0f, 832f, 384f) to 34f, Box(0f, 0f, 914f, 411f) to 52f,
+            Box(0f, 0f, 960f, 600f) to 0f)) {
+            for (style in PadStyle.entries) for (start in listOf(cutout, 0f)) {
+                val safe = Box(start, 0f, window.w - cutout, window.h - 24f)
+                val l = checkBounds(safe, window = window, style = style)
+                assertEquals(window.cx, l.screen.cx, .01f)
+                val faces = if (style.diamond) l.b.cx else (l.a.cx + l.b.cx) / 2
+                assertEquals(l.pad.cx, window.w - faces, .01f)
+                assertTrue(l.pad.w >= 150f - .01f)
+            }
+        }
+    }
+
+    @Test fun tabletsGiveTheirWidthToThePicture() {
+        val phone = Box(0f, 0f, 832f, 384f)
+        val tablet = Box(0f, 0f, 960f, 600f)
+        val small = checkBounds(phone, window = phone, style = PadStyle.PLAYSTATION)
+        val large = checkBounds(tablet, window = tablet, style = PadStyle.PLAYSTATION)
+        assertTrue(large.screen.w >= 560f)
+        assertTrue(large.screen.w / tablet.w > small.screen.w / phone.w)
+    }
+
+    @Test fun fourButtonPadsStillFitInPortraitAndSplitScreen() {
+        for (style in listOf(PadStyle.SNES, PadStyle.PLAYSTATION)) {
+            for (w in 220..1000 step 23) for (h in 200..1024 step 31) {
+                val l = checkBounds(Box(19f, 7f, w.toFloat(), h.toFloat()), style = style)
+                assertEquals(style.shoulders.size, l.shoulders.size)
+            }
+        }
+    }
+
+    @Test fun onlyFourButtonSystemsAreLandscapeOnly() {
+        assertFalse(Console.NES.landscape || Console.GAME_BOY.landscape)
+        assertTrue(Console.SNES.landscape && Console.PLAYSTATION.landscape)
+        assertEquals(Console.SNES, Console.forFile(File("Game.SFC")))
+        assertEquals(Console.PLAYSTATION, Console.forFile(File("Disc 1.chd")))
+        assertEquals(Console.PLAYSTATION, Console.forFile(File("Disc 1.cue")))
+        assertEquals(Console.PLAYSTATION, Console.forFile(File("Disc 1.bin")))
+    }
+
+    @Test fun autoRotateNeverTurnsFourButtonPadsUpright() {
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, AutoRotate.orientation(false))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, AutoRotate.orientation(true))
+        for (on in listOf(false, true)) {
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, AutoRotate.orientation(on, landscape = true))
+        }
+    }
+
+    @Test fun everyLicenseHasItsText() {
+        val texts = File("src/main/assets/licenses").listFiles()!!.filter { it.length() > 500 }.map { it.name }.toSet()
+        assertEquals(texts, License.entries.map { it.file }.toSet())
+    }
+
+    @Test fun cueSheetsOwnTheirTracks() {
+        val root = temp.newFolder()
+        val games = temp.newFolder()
+        val cue = File(games, "Game.cue").apply {
+            writeText("FILE \"Game (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n" +
+                "file \"..\\x\\Game (Track 2).bin\" BINARY\nFILE Other.nes BINARY\nFILE plain.bin BINARY\n")
+        }
+        assertEquals(listOf("Game (Track 1).bin", "Game (Track 2).bin", "plain.bin"), cueTracks(cue))
+        val other = File(games, "Other.cue").apply { writeText("FILE \"plain.bin\" BINARY\n") }
+        for (name in listOf("Game (Track 1).bin", "Game (Track 2).bin", "plain.bin", "Other.nes", "Lone.bin")) {
+            File(games, name).writeText("data")
+        }
+        assertEquals(setOf("Game (Track 1).bin", "Game (Track 2).bin", "plain.bin"), tracksIn(games.listFiles()!!.toList()))
+        GameFiles(root, cue).delete()
+        // Shared tracks and other games stay.
+        assertEquals(listOf("Lone.bin", "Other.cue", "Other.nes", "plain.bin"), games.list()!!.sorted())
+        assertTrue(other.exists())
+        assertEquals(emptyList<String>(), cueTracks(File(games, "Lone.bin")))
+    }
+
+    private fun checkBounds(
+        safe: Box, aspect: Float = 4f / 3, top: Float = 0f, window: Box? = null, style: PadStyle = PadStyle.TWO,
+    ): PadLayout {
+        val layout = PadLayout.fit(safe, aspect, top, window,
+            if (aspect == Console.GAME_BOY.aspect) Console.GAME_BOY.buttonRise else 0f, style)
         val targets = layout.controls + layout.screen
         for ((index, a) in targets.withIndex()) {
             // Touch targets keep 16dp from the edges. The screen may come within 8dp.
@@ -89,6 +196,8 @@ class ArcadeTest {
     @Test fun fullNameAndConsoleIdentifySaves() {
         assertEquals("NES-Tetris.nes", saveKey(File("Tetris.nes")))
         assertEquals("GAME_BOY-Tetris.gb", saveKey(File("Tetris.gb")))
+        assertEquals("SNES-Tetris.sfc", saveKey(File("Tetris.sfc")))
+        assertEquals("PLAYSTATION-Tetris.chd", saveKey(File("Tetris.chd")))
         assertNotEquals(saveKey(File("Tetris.gbc")), saveKey(File("Tetris.gb")))
         assertTrue(saveKey(File("水".repeat(80) + ".gb")).toByteArray().size < 240)
     }

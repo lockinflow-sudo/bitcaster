@@ -13,15 +13,18 @@ import kotlin.math.*
 
 /** The surface stays attached when the window changes shape. Only its bounds change. */
 internal class GamepadView(
-    context: Context, private val display: View, private val player: Player, private val listener: Listener,
+    context: Context, private val display: View, private var player: Player, private val listener: Listener,
     private val console: Console,
     /** The game is on a TV and this screen shows the link monitor. Lights the cast key. */
     private val casting: Boolean,
     private val feedback: Feedback,
+    private val remote: Boolean = false,
+    private val openPlayers: (() -> Unit)? = null,
 ) : ViewGroup(context) {
     interface Listener {
         fun onDpad(x: Int, y: Int)
         fun onButton(code: Int, down: Boolean)
+        fun onInputComplete() = Unit
         fun onMenu()
         fun onCast()
     }
@@ -33,13 +36,33 @@ internal class GamepadView(
     private val painter = Circuit()
     private var measuredInsets: Insets? = null
     private var corner = Shell.FALLBACK
-    private val accent = player.ink.toLong()
+    private val accent get() = player.ink.toLong()
+    private var assigned = !remote
+
+    private var guests = emptyList<Player>()
+
+    fun showGuests(seats: List<String?>) {
+        val badges = guestBadges(seats)
+        if (badges == guests) return
+        guests = badges
+        requestLayout()
+        reskin()
+    }
+
+    fun showPlayer(value: Player?) {
+        assigned = value != null
+        player = value ?: Player.P2
+        reskin()
+    }
     private var boot = elapsedRealtime()
     private val lights = LongArray(2) { -5000L }
     private val traces = Array(2) { PathMeasure() }
     private val point = FloatArray(2)
-    private val codes = intArrayOf(KEYCODE_BUTTON_A, KEYCODE_BUTTON_B, KEYCODE_BUTTON_SELECT, KEYCODE_BUTTON_START)
-    private val travel = FloatArray(4)
+    /** Bit i of a button mask is codes[i]. Android's X is the RetroPad's north button and Y its west. */
+    private val codes = intArrayOf(KEYCODE_BUTTON_A, KEYCODE_BUTTON_B, KEYCODE_BUTTON_SELECT, KEYCODE_BUTTON_START,
+        KEYCODE_BUTTON_X, KEYCODE_BUTTON_Y, KEYCODE_BUTTON_L1, KEYCODE_BUTTON_R1, KEYCODE_BUTTON_L2, KEYCODE_BUTTON_R2)
+    private val travel = FloatArray(codes.size)
+    private val style = console.style
     private var lastDraw = 0L
     private var padId = -1
     private var touch = ActiveInput.idle
@@ -55,7 +78,7 @@ internal class GamepadView(
             this@GamepadView.invalidate()
         }
     }.apply {
-        contentDescription = "Pause game"
+        contentDescription = if (remote) "Controller options" else "Pause game"
         isFocusable = true
         setOnClickListener { listener.onMenu() }
     }
@@ -63,6 +86,12 @@ internal class GamepadView(
     /** Top-right of the bezel header, over the cast symbol. Reaches up past the bezel for an easier tap. */
     private val castArea get() = with(geometry) {
         Box(bezel.right - 50, bezel.y - 10, 50f, screen.y - bezel.y + 10)
+    }
+    private val playerKey = openPlayers?.let { open ->
+        View(context).apply {
+            contentDescription = "Multiplayer"
+            setOnClickListener { open() }
+        }
     }
     private val castKey = View(context).apply {
         contentDescription = if (casting) "Playing on TV. Play on phone" else "Play on TV"
@@ -75,7 +104,8 @@ internal class GamepadView(
         setWillNotDraw(false)
         addView(display)
         addView(latch)
-        addView(castKey)
+        if (!remote) addView(castKey)
+        playerKey?.let { addView(it) }
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val next = insets.getInsetsIgnoringVisibility(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
@@ -97,7 +127,7 @@ internal class GamepadView(
             corner = round
             val next = PadLayout.fit(Box(stable.left / scale, stable.top / scale,
                 (w - stable.left - stable.right) / scale, (h - stable.top - stable.bottom) / scale),
-                console.aspect, Shell.clear(round), Box(0f, 0f, w / scale, h / scale), console.buttonRise)
+                console.aspect, Shell.clear(round), Box(0f, 0f, w / scale, h / scale), console.buttonRise, style)
             release()
             density = scale
             geometry = next
@@ -113,6 +143,7 @@ internal class GamepadView(
         measureChild(display, geometry.screen)
         measureChild(latch, geometry.menu)
         measureChild(castKey, castArea)
+        playerKey?.let { measureChild(it, geometry.playerArea(guests.size)) }
     }
 
     private fun Box.pixels() = Rect((x * density).roundToInt(), (y * density).roundToInt(),
@@ -122,6 +153,9 @@ internal class GamepadView(
         geometry.screen.pixels().let { display.layout(it.left, it.top, it.right, it.bottom) }
         geometry.menu.pixels().let { latch.layout(it.left, it.top, it.right, it.bottom) }
         castArea.pixels().let { castKey.layout(it.left, it.top, it.right, it.bottom) }
+        playerKey?.let { key ->
+            geometry.playerArea(guests.size).pixels().let { key.layout(it.left, it.top, it.right, it.bottom) }
+        }
         glass = glassCorners(geometry.screen.pixels())
     }
 
@@ -150,7 +184,7 @@ internal class GamepadView(
         val l = geometry
         with(Circuit(canvas)) {
             board(width / density, height / density, l, corner)
-            bezel(l, player, casting)
+            bezel(l, player, casting, remote, assigned, guests)
             (display as? LinkMonitor)?.paintPanel(this, l.screen)
             for (side in 0..1) {
                 val sign = if (side == 0) 1 else -1
@@ -175,6 +209,12 @@ internal class GamepadView(
 
     fun skipBoot() { boot = -5000L; invalidate() }
 
+    /** Draws the shell again in the current skin. */
+    fun reskin() {
+        shell = null
+        invalidate()
+    }
+
     private fun blip(right: Boolean) {
         lights[if (right) 1 else 0] = elapsedRealtime()
         (display as? LinkMonitor)?.input()
@@ -185,15 +225,16 @@ internal class GamepadView(
         val base = shell ?: renderShell().also { shell = it }
         canvas.drawBitmap(base, 0f, 0f, null)
         val now = elapsedRealtime()
-        val step = ((now - lastDraw) / 70f).coerceIn(.1f, .48f)
+        val step = if (casting) 1f else ((now - lastDraw) / 70f).coerceIn(.1f, .48f)
         lastDraw = now
-        val power = (now - boot) / 1000f
+        val power = if (casting) 1f else (now - boot) / 1000f
         var animate = power < 1
         val l = geometry
         canvas.save()
         canvas.scale(density, density)
         painter.draw(canvas) {
-            for (side in 0..1) {
+            // A spark runs along the trace from a pressed control.
+            if (!casting) for (side in 0..1) {
                 val age = (now - lights[side]) / 360f
                 if (age >= 1 && power >= 1) continue
                 val trace = traces[side]
@@ -215,8 +256,11 @@ internal class GamepadView(
                 if (travel[i] != target) animate = true
             }
             dpad(l.pad, dx, dy, accent)
-            face(l.a, true, travel[0], accent)
-            face(l.b, false, travel[1], accent)
+            face(l.a, style.faces[1], true, travel[0], accent)
+            face(l.b, style.faces[2], false, travel[1], accent)
+            l.x?.let { face(it, style.faces[0], true, travel[4], accent) }
+            l.y?.let { face(it, style.faces[3], false, travel[5], accent) }
+            l.shoulders.forEachIndexed { i, key -> lever(key, style.shoulders[i], travel[6 + i], accent) }
             lever(l.select, "SELECT", travel[2], accent)
             lever(l.start, "START", travel[3], accent)
             lever(l.menu, "", if (latch.isPressed) 1f else 0f, accent)
@@ -226,6 +270,8 @@ internal class GamepadView(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (playerKey != null && ev.x >= playerKey.left && ev.x < playerKey.right &&
+            ev.y >= playerKey.top && ev.y < playerKey.bottom) return false
         return !geometry.menu.contains(ev.x / density, ev.y / density)
     }
 
@@ -243,7 +289,11 @@ internal class GamepadView(
             val y = event.getY(index) / density
             if (padId == -1 && geometry.pad.contains(x, y)) padId = id
             if (geometry.menu.contains(x, y)) { latch.performClick(); return true }
-            if (padId != id && castArea.contains(x, y)) { castKey.performClick(); return true }
+            if (playerKey != null && padId != id && geometry.playerArea(guests.size).contains(x, y)) {
+                playerKey.performClick()
+                return true
+            }
+            if (!remote && padId != id && castArea.contains(x, y)) { castKey.performClick(); return true }
         }
         if (action == MotionEvent.ACTION_POINTER_UP && id == padId) padId = -1
         var xDir = 0
@@ -270,9 +320,13 @@ internal class GamepadView(
     }
 
     private fun hit(x: Float, y: Float): Int = with(geometry) {
+        val shoulder = shoulders.indexOfFirst { it.contains(x, y) }
         when {
             // The bridge between the round keys is the A+B chord.
-            hypot(x - (a.cx + b.cx) / 2, y - (a.cy + b.cy) / 2) < a.w * .19f -> 3
+            !style.diamond && hypot(x - (a.cx + b.cx) / 2, y - (a.cy + b.cy) / 2) < a.w * .19f -> 3
+            shoulder >= 0 -> 1 shl (6 + shoulder)
+            this.x?.contains(x, y) == true -> 1 shl 4
+            this.y?.contains(x, y) == true -> 1 shl 5
             a.contains(x, y) -> 1
             b.contains(x, y) -> 2
             select.contains(x, y) -> 4
@@ -321,11 +375,14 @@ internal class GamepadView(
                 val down = buttons and mask != 0
                 listener.onButton(codes[i], down)
                 if (down) {
-                    if (tactile) tick(i != 2) else blip(i != 2)
+                    // SELECT and the left shoulders light the left trace.
+                    val right = i != 2 && i != 6 && i != 8
+                    if (tactile) tick(right) else blip(right)
                 }
             }
         }
         held = buttons
+        listener.onInputComplete()
         invalidate()
     }
 
