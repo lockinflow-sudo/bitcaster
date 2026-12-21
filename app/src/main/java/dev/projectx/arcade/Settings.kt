@@ -10,7 +10,7 @@ import androidx.lifecycle.LifecycleOwner
 import kotlin.math.roundToInt
 
 private enum class Page(val title: String) {
-    MENU("Settings"), MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour")
+    MENU("Settings"), MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour"), LICENSES("Licenses"), LICENSE("License")
 }
 
 /**
@@ -22,6 +22,7 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
     controller: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
     val sheet = Sheet(this, Page.MENU.title)
     var page = Page.MENU
+    var license = License.BITCASTER
     fun stack() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val tiltPage = stack()
     val activeGroup = stack()
@@ -437,10 +438,27 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             sheet.dismiss()
             help()
         })
+        sheet.addEntry(entry(Page.LICENSES.title, "BitCaster and what it’s built from") { open(Page.LICENSES) })
         sheet.option("Done", mint) {}
         sheet.control(label(versionLine(), 13f, muted).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(12), 0, dp(4))
+        })
+    }
+
+    fun showLicenses() {
+        sheet.control(label("BitCaster is free software. Its source, and links to the source of its emulator cores, are at " +
+            "github.com/lockinflow-sudo/bitcaster.\n\nDon’t sell BitCaster with the Snes9x core inside.", 14f, muted).apply {
+            setPadding(dp(10), dp(4), dp(10), dp(8))
+        })
+        for (each in License.entries) sheet.addEntry(entry(each.title, each.about) { license = each; open(Page.LICENSE) })
+    }
+
+    fun showLicense() {
+        val text = assets.open("licenses/${license.file}").bufferedReader().use { it.readText() }
+        // The originals are indented for a wide page.
+        sheet.control(label(text.lines().joinToString("\n") { it.trim() }.trim(), 12f, muted).apply {
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         })
     }
 
@@ -593,12 +611,15 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
 
     open = { next ->
         page = next
-        sheet.page(next.title)
+        sheet.page(if (next == Page.LICENSE) license.title else next.title)
         sheet.back = when (next) {
             Page.MENU -> null
             Page.TILT, Page.ACTIVE -> { -> open(Page.MOTION) }
+            Page.LICENSE -> { -> open(Page.LICENSES) }
             else -> { -> open(Page.MENU) }
         }
+        // License texts are long, so Back goes above them.
+        if (next == Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }
         when (next) {
             Page.MENU -> showMenu()
             Page.MOTION -> showMotion()
@@ -606,8 +627,10 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             Page.ACTIVE -> sheet.control(activeGroup)
             Page.VIBRATION -> sheet.control(vibrationPage)
             Page.SKIN -> showSkin()
+            Page.LICENSES -> showLicenses()
+            Page.LICENSE -> showLicense()
         }
-        if (next != Page.MENU) sheet.option("Back", close = false) { sheet.back?.invoke() }
+        if (next != Page.MENU && next != Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }
         if (next != Page.VIBRATION) feedback.stop()
         resume()
     }

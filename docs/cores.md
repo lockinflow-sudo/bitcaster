@@ -11,6 +11,12 @@ BitCaster runs games with four libretro cores. They aren't stored in the repo. `
 
 The files are unmodified builds from the [libretro buildbot](https://buildbot.libretro.com/nightly/android/latest/), renamed with a `lib` prefix so Android installs them. The commits above come from the version text inside each file. BitCaster loads them through [LibretroDroid 0.14.0](https://github.com/Swordfish90/LibretroDroid/tree/0.14.0), which is GPL-3.0.
 
+## Snes9x is non-commercial
+
+Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Licenses**.
+
+The texts are in [assets/licenses](../app/src/main/assets/licenses) and the list is in `Licenses.kt`. When you add or update a core or library, update both.
+
 ## 32-bit tablets
 
 Some older tablets, such as the Fire 7, only run 32-bit ARM apps. Releases don't support them, but you can build for one:

@@ -147,6 +147,11 @@ class ArcadeTest {
         }
     }
 
+    @Test fun everyLicenseHasItsText() {
+        val texts = File("src/main/assets/licenses").listFiles()!!.filter { it.length() > 500 }.map { it.name }.toSet()
+        assertEquals(texts, License.entries.map { it.file }.toSet())
+    }
+
     @Test fun cueSheetsOwnTheirTracks() {
         val root = temp.newFolder()
         val games = temp.newFolder()
