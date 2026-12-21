@@ -1,0 +1,22 @@
+# Build outputs
+.build/
+.swiftpm/
+build/
+DerivedData/
+*.xcuserdata
+xcuserdata/
+*.moved-aside
+
+# Built emulator cores & intermediate fetches (never commit per AGENTS.md)
+.cores-build/
+Cores/
+Frameworks/*.xcframework
+
+# Imported ROMs or saves from local testing
+*.nes
+*.gb
+*.gbc
+*.srm
+*.state
+*.auto
+*.handoff
