@@ -8,7 +8,7 @@
 
 BitCaster plays NES, Game Boy, Game Boy Color, SNES and PlayStation games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 
-> BitCaster is an early project. It's made for Android phones and should run on tablets too, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
+> BitCaster is an early project. It runs on Android phones and tablets, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
 <p align="center">
   <img src="docs/images/library.png" width="24%" alt="The game library, with cartridges on a shelf and a resume slot">
@@ -23,7 +23,9 @@ BitCaster plays NES, Game Boy, Game Boy Color, SNES and PlayStation games. You c
 2. Open it and allow installs from your browser if Android asks.
 3. Open BitCaster and add a game.
 
-You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify.
+**SNES, PlayStation and multiplayer are newer than 0.2.9.** Until the next release, [build BitCaster yourself](#build-it-yourself) to use them.
+
+You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).
 
 ## Bring your own ROMs
 
@@ -55,8 +57,15 @@ This uses Android's wireless display feature, called Smart View on Samsung devic
 | Device | TV | What works |
 | --- | --- | --- |
 | Samsung Galaxy S24 Ultra | Roku TV | Playing and casting |
+| OnePlus 8T | Not tested | Playing |
+| Amazon Fire 7 with LineageOS | Not tested | NES, with a 32-bit build |
 
 Tried it on something else? [Send a device report](https://github.com/lockinflow-sudo/bitcaster/issues/new/choose) and we'll add it.
+
+<p align="center">
+  <img src="docs/images/tablet.png" width="49%" alt="Robot Hop on a tablet in landscape, with controls on both sides">
+  <img src="docs/images/library-landscape.png" width="49%" alt="The game library on a tablet-sized screen in landscape">
+</p>
 
 ## Make it fit your device
 
