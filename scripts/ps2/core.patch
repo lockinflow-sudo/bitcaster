@@ -1,0 +1,339 @@
+diff --git a/Source/PS2VM.h b/Source/PS2VM.h
+index c4f8be0..fe621de 100644
+--- a/Source/PS2VM.h
++++ b/Source/PS2VM.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <atomic>
+ #include <thread>
+ #include <future>
+ #include "filesystem_def.h"
+@@ -119,9 +120,11 @@ private:
+ 	bool SaveVMState(const fs::path&);
+ 	bool LoadVMState(const fs::path&);
+ 
++public:
+ 	void SaveVmTimingState(Framework::CZipArchiveWriter&);
+ 	void LoadVmTimingState(Framework::CZipArchiveReader&);
+ 
++private:
+ 	void ReloadExecutable(const char*, const CPS2OS::ArgumentList&);
+ 	void OnExecutableChange();
+ 	void OnCrtModeChange();
+@@ -151,7 +154,7 @@ private:
+ 	void EmuThread();
+ 
+ 	std::thread m_thread;
+-	STATUS m_nStatus = PAUSED;
++	std::atomic<STATUS> m_nStatus{PAUSED};
+ 	bool m_nEnd = false;
+ 
+ 	uint32 m_eeFreqScaleNumerator = 1;
+diff --git a/Source/ui_libretro/GSH_OpenGL_Libretro.cpp b/Source/ui_libretro/GSH_OpenGL_Libretro.cpp
+index 2546678..2845e87 100644
+--- a/Source/ui_libretro/GSH_OpenGL_Libretro.cpp
++++ b/Source/ui_libretro/GSH_OpenGL_Libretro.cpp
+@@ -111,6 +111,9 @@ void CGSH_OpenGL_Libretro::PresentBackbuffer()
+ {
+ 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+ 
++	// LibretroDroid feeds client-side vertices. Do not leave the GS presentation VAO or VBO bound.
++	glBindVertexArray(0);
++	glBindBuffer(GL_ARRAY_BUFFER, 0);
+ 	if(g_video_cb)
+ 		g_video_cb(RETRO_HW_FRAME_BUFFER_VALID, GetCrtWidth() * g_res_factor, GetCrtHeight() * g_res_factor, 0);
+ }
+diff --git a/Source/ui_libretro/PH_Libretro_Input.cpp b/Source/ui_libretro/PH_Libretro_Input.cpp
+index 3f9a1ea..50c73cf 100644
+--- a/Source/ui_libretro/PH_Libretro_Input.cpp
++++ b/Source/ui_libretro/PH_Libretro_Input.cpp
+@@ -36,8 +36,8 @@ void CPH_Libretro_Input::UpdateInputState()
+ 			else
+ 				index = RETRO_DEVICE_INDEX_ANALOG_RIGHT;
+ 
+-			float value = g_input_state_cb(0, RETRO_DEVICE_ANALOG, index, g_ds2_to_retro_btn_map[currentButtonId]);
+-			uint8 val = static_cast<int8>((value / 0xFF) + 0.5) + 0x7F;
++			int value = g_input_state_cb(0, RETRO_DEVICE_ANALOG, index, g_ds2_to_retro_btn_map[currentButtonId]);
++			uint8 val = (value + 32768) >> 8;
+ 			if(val > 0x7F - 5 && val < 0x7F + 5)
+ 				val = 0x7F;
+ 			m_axis_btn_state[currentButtonId] = val;
+diff --git a/Source/ui_libretro/main_libretro.cpp b/Source/ui_libretro/main_libretro.cpp
+index 8a07c26..6791a9f 100644
+--- a/Source/ui_libretro/main_libretro.cpp
++++ b/Source/ui_libretro/main_libretro.cpp
+@@ -18,6 +18,7 @@
+ #include "DefaultAppConfig.h"
+ 
+ #include <vector>
++#include <cstring>
+ #include <cstdlib>
+ 
+ #define LOG_NAME "LIBRETRO"
+@@ -43,7 +44,7 @@ bool g_forceBilinearTextures = false;
+ 
+ static std::vector<struct retro_variable> m_vars =
+     {
+-        {"play_res_multi", "Resolution Multiplier; 1x|2x|4x|8x"},
++        {"play_res_multi", "Resolution Multiplier; 1x"},
+         {"play_presentation_mode", "Presentation Mode; Fit Screen|Fill Screen|Original Size"},
+         {"play_bilinear_filtering", "Force Bilinear Filtering; false|true"},
+         {NULL, NULL},
+@@ -188,8 +189,8 @@ void retro_get_system_av_info(struct retro_system_av_info* info)
+ 	info->timing.sample_rate = 44100;
+ 	info->geometry.base_width = 640;
+ 	info->geometry.base_height = 448;
+-	info->geometry.max_width = 640 * 8;
+-	info->geometry.max_height = 448 * 8;
++	info->geometry.max_width = 720;
++	info->geometry.max_height = 512;
+ 	info->geometry.aspect_ratio = 4.0 / 3.0;
+ }
+ 
+@@ -239,6 +240,25 @@ unsigned retro_get_region(void)
+ 	return RETRO_REGION_NTSC;
+ }
+ 
++// The VM can be waiting for the GL thread. Drain pending flips while it stops.
++static void PauseAndDrain()
++{
++	auto gs = static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler());
++	m_virtualMachine->PauseAsync();
++	while(m_virtualMachine->GetStatus() != CVirtualMachine::PAUSED)
++	{
++		if(gs) gs->FlushMailBox();
++		std::this_thread::yield();
++	}
++	if(gs) gs->FlushMailBox();
++}
++
++struct StateGuard
++{
++	StateGuard() { PauseAndDrain(); }
++	~StateGuard() { m_virtualMachine->Resume(); }
++};
++
+ size_t retro_serialize_size(void)
+ {
+ 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+@@ -252,6 +272,8 @@ bool retro_serialize(void* data, size_t size)
+ 
+ 	try
+ 	{
++		if(!first_run || !data || size < 4) return false;
++		StateGuard guard;
+ 		Framework::CMemStream stateStream;
+ 		Framework::CZipArchiveWriter archive;
+ 
+@@ -259,9 +281,15 @@ bool retro_serialize(void* data, size_t size)
+ 		m_virtualMachine->m_iop->SaveState(archive);
+ 		m_virtualMachine->m_ee->m_gs->SaveState(archive);
+ 
++		m_virtualMachine->SaveVmTimingState(archive);
++		static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler())->FlushMailBox();
+ 		archive.Write(stateStream);
+-		stateStream.Seek(0, Framework::STREAM_SEEK_DIRECTION::STREAM_SEEK_SET);
+-		stateStream.Read(data, size);
++		uint32_t used = stateStream.GetSize();
++		if(used > size - 4) return false;
++		auto output = static_cast<uint8_t*>(data);
++		memcpy(output, &used, 4);
++		memcpy(output + 4, stateStream.GetBuffer(), used);
++		memset(output + 4 + used, 0, size - 4 - used);
+ 	}
+ 	catch(...)
+ 	{
+@@ -277,7 +305,12 @@ bool retro_unserialize(const void* data, size_t size)
+ 
+ 	try
+ 	{
+-		Framework::CPtrStream stateStream(data, size);
++		if(!first_run || !data || size < 4) return false;
++		uint32_t used = 0;
++		memcpy(&used, data, 4);
++		if(used < 22 || used > size - 4) return false;
++		StateGuard guard;
++		Framework::CPtrStream stateStream(static_cast<const uint8_t*>(data) + 4, used);
+ 		Framework::CZipArchiveReader archive(stateStream);
+ 
+ 		try
+@@ -285,6 +318,9 @@ bool retro_unserialize(const void* data, size_t size)
+ 			m_virtualMachine->m_ee->LoadState(archive);
+ 			m_virtualMachine->m_iop->LoadState(archive);
+ 			m_virtualMachine->m_ee->m_gs->LoadState(archive);
++			m_virtualMachine->LoadVmTimingState(archive);
++			m_virtualMachine->ReloadFrameRateLimit();
++			static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler())->FlushMailBox();
+ 		}
+ 		catch(...)
+ 		{
+@@ -354,8 +390,7 @@ void updateVars()
+ 			{
+ 			case 0:
+ 			{
+-				std::string val = var.value;
+-				auto res_factor = std::atoi(val.substr(0, -1).c_str());
++				constexpr int res_factor = 1;
+ 				if(res_factor != g_res_factor)
+ 				{
+ 					g_res_factor = res_factor;
+@@ -418,30 +453,22 @@ void checkVarsUpdates()
+ 	updates = false;
+ }
+ 
++static void Boot()
++{
++	m_virtualMachine->Reset();
++	if(m_bootCommand.type == BootType::CD)
++		m_virtualMachine->m_ee->m_os->BootFromCDROM();
++	else
++		m_virtualMachine->m_ee->m_os->BootFromFile(m_bootCommand.path);
++}
++
+ void retro_run()
+ {
+-	// CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+-
+ 	checkVarsUpdates();
+-
+ 	if(!first_run)
+ 	{
+-		if(m_virtualMachine)
+-		{
+-			// m_virtualMachine->Pause();
+-			m_virtualMachine->Reset();
+-			if(m_bootCommand.type == BootType::CD)
+-			{
+-				m_virtualMachine->m_ee->m_os->BootFromCDROM();
+-			}
+-			else
+-			{
+-				m_virtualMachine->m_ee->m_os->BootFromFile(m_bootCommand.path);
+-			}
+-			m_virtualMachine->Resume();
+-			first_run = true;
+-			CLog::GetInstance().Print(LOG_NAME, "%s\n", "Start Game");
+-		}
++		m_virtualMachine->Resume();
++		first_run = true;
+ 	}
+ 
+ 	if(m_virtualMachine)
+@@ -460,19 +487,9 @@ void retro_run()
+ 
+ void retro_reset(void)
+ {
+-	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+-
+-	if(m_virtualMachine)
+-	{
+-		if(!m_virtualMachine->GetGSHandler())
+-			SetupVideoHandler();
+-		// m_virtualMachine->Pause();
+-		m_virtualMachine->Reset();
+-		m_virtualMachine->m_ee->m_os->BootFromCDROM();
+-		m_virtualMachine->Resume();
+-		CLog::GetInstance().Print(LOG_NAME, "%s\n", "Reset Game");
+-	}
+-	first_run = false;
++	if(!first_run) return;
++	StateGuard guard;
++	Boot();
+ }
+ 
+ bool retro_load_game(const retro_game_info* info)
+@@ -492,6 +509,7 @@ bool retro_load_game(const retro_game_info* info)
+ 	}
+ #endif
+ 
++	if(!m_virtualMachine || !info || !info->path) return false;
+ 	fs::path filePath = info->path;
+ 	if(BootableUtils::IsBootableExecutablePath(filePath))
+ 	{
+@@ -503,6 +521,10 @@ bool retro_load_game(const retro_game_info* info)
+ 		CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, filePath);
+ 		CAppConfig::GetInstance().Save();
+ 	}
++	else return false;
++	// Report a bad image to the frontend before starting the emulation thread.
++	try { Boot(); }
++	catch(...) { return false; }
+ 	first_run = false;
+ 
+ 	auto rgb = RETRO_PIXEL_FORMAT_XRGB8888;
+@@ -523,7 +545,7 @@ bool retro_load_game(const retro_game_info* info)
+ 	g_hw_render.depth = true;
+ 	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
+ 
+-	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &g_hw_render);
++	if(!g_environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &g_hw_render)) return false;
+ 
+ 	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
+ 
+@@ -547,7 +569,11 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* i
+ void retro_init()
+ {
+ #ifdef __ANDROID__
+-	Framework::PathUtils::SetFilesDirPath(getenv("EXTERNAL_STORAGE"));
++	const char* dir = nullptr;
++	if(!g_environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) || !dir || !*dir)
++		return;
++	Framework::PathUtils::SetFilesDirPath(dir);
++	Framework::PathUtils::SetCacheDirPath(dir);
+ #endif
+ 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
+ 
+@@ -574,18 +600,9 @@ void retro_deinit()
+ 
+ 	if(m_virtualMachine)
+ 	{
+-		m_virtualMachine->PauseAsync();
+-		auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler());
+-		if(gsHandler)
+-		{
+-			// Note: since we've forced GS into running on this/main/libretro thread
+-			// we need to clear its queue, to prevent it from locking up VM
+-			while(m_virtualMachine->GetStatus() != CVirtualMachine::PAUSED)
+-			{
+-				std::this_thread::yield();
+-				gsHandler->Release();
+-			}
+-		}
++		PauseAndDrain();
++		if(auto gs = static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler()))
++			gs->Release();
+ 		m_virtualMachine->DestroyPadHandler();
+ 		m_virtualMachine->DestroyGSHandler();
+ 		m_virtualMachine->DestroySoundHandler();
+--- a/Source/PS2VM.cpp
++++ b/Source/PS2VM.cpp
+@@ -31,9 +31,6 @@
+ #include "Log.h"
+ #include "DiskUtils.h"
+ #include "GameConfig.h"
+-#ifdef __ANDROID__
+-#include "android/JavaVM.h"
+-#endif
+ 
+ #define LOG_NAME ("ps2vm")
+ 
+@@ -900,10 +897,6 @@
+ 	fesetround(FE_TOWARDZERO);
+ 	FpUtils::SetDenormalHandlingMode();
+ 	CProfiler::GetInstance().SetWorkThread();
+-#ifdef __ANDROID__
+-	JNIEnv* env = nullptr;
+-	Framework::CJavaVM::AttachCurrentThread(&env, THREAD_NAME);
+-#endif
+ #ifdef PROFILE
+ 	CProfilerZone profilerZone(m_otherProfilerZone);
+ #endif
+@@ -1009,7 +1002,4 @@
+ 		}
+ 	}
+ 	static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->RemoveExceptionHandler();
+-#ifdef __ANDROID__
+-	Framework::CJavaVM::DetachCurrentThread();
+-#endif
+ }

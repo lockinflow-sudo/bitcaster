@@ -23,6 +23,7 @@ internal class GamepadView(
 ) : ViewGroup(context) {
     interface Listener {
         fun onDpad(x: Int, y: Int)
+        fun onStick(x: Float, y: Float, right: Boolean) = Unit
         fun onButton(code: Int, down: Boolean)
         fun onInputComplete() = Unit
         fun onMenu()
@@ -72,6 +73,11 @@ internal class GamepadView(
     private val style = console.style
     private var lastDraw = 0L
     private var padId = -1
+    private val stickId = intArrayOf(-1, -1)
+    private val stickX = FloatArray(2)
+    private val stickY = FloatArray(2)
+    /** Which of eight directions each stick is pushed in, or -1 near the centre. A new one ticks. */
+    private val stickZone = intArrayOf(-1, -1)
     private var touch = ActiveInput.idle
     private var movement = ActiveInput.idle
     private var tiltX = 0
@@ -263,6 +269,16 @@ internal class GamepadView(
                 if (travel[i] != target) animate = true
             }
             dpad(l.pad, dx, dy, accent)
+            for (i in stickId.indices) {
+                val it = (if (i == 0) l.stick else l.rightStick) ?: continue
+                val r = it.w / 2
+                dot(it.cx, it.cy, r, 0xff10131a)
+                dot(it.cx, it.cy, r * .90f, 0xff30343c)
+                val x = it.cx + stickX[i] * r * .48f
+                val y = it.cy + stickY[i] * r * .48f
+                dot(x, y, r * .53f, accent)
+                dot(x, y, r * .46f, 0xff181b23)
+            }
             face(l.a, style.faces[1], true, travel[0], accent)
             face(l.b, style.faces[2], false, travel[1], accent)
             l.x?.let { face(it, style.faces[0], true, travel[4], accent) }
@@ -270,7 +286,8 @@ internal class GamepadView(
             l.shoulders.forEachIndexed { i, key -> lever(key, style.shoulders[i], travel[6 + i], accent) }
             lever(l.select, "SELECT", travel[2], accent)
             lever(l.start, "START", travel[3], accent)
-            lever(l.menu, "", if (latch.isPressed) 1f else 0f, accent)
+            if (l.headerMenu) headerMenu(l, latch.isPressed, accent)
+            else lever(l.menu, "", if (latch.isPressed) 1f else 0f, accent)
         }
         canvas.restore()
         if (animate) postInvalidateOnAnimation()
@@ -295,6 +312,8 @@ internal class GamepadView(
             val x = event.getX(index) / density
             val y = event.getY(index) / density
             if (padId == -1 && geometry.pad.contains(x, y)) padId = id
+            if (stickId[0] == -1 && geometry.stick?.contains(x, y) == true) { stickId[0] = id; tick(false) }
+            if (stickId[1] == -1 && geometry.rightStick?.contains(x, y) == true) { stickId[1] = id; tick(true) }
             if (geometry.menu.contains(x, y)) { latch.performClick(); return true }
             if (playerKey != null && padId != id && geometry.playerArea(guests.size).contains(x, y)) {
                 playerKey.performClick()
@@ -303,6 +322,7 @@ internal class GamepadView(
             if (!remote && padId != id && castArea.contains(x, y)) { castKey.performClick(); return true }
         }
         if (action == MotionEvent.ACTION_POINTER_UP && id == padId) padId = -1
+        if (action == MotionEvent.ACTION_POINTER_UP) releaseStick(stickId.indexOf(id))
         var xDir = 0
         var yDir = 0
         var buttons = 0
@@ -310,7 +330,25 @@ internal class GamepadView(
             if (action == MotionEvent.ACTION_POINTER_UP && i == index) continue
             val x = event.getX(i) / density
             val y = event.getY(i) / density
-            if (event.getPointerId(i) == padId) {
+            val side = stickId.indexOf(event.getPointerId(i))
+            if (side >= 0) {
+                val stick = (if (side == 0) geometry.stick else geometry.rightStick) ?: continue
+                val ax = x - stick.cx
+                val ay = y - stick.cy
+                val length = hypot(ax, ay)
+                val scale = if (length <= stick.w * .05f) 0f else 1 / max(length, stick.w * .45f)
+                stickX[side] = ax * scale
+                stickY[side] = ay * scale
+                listener.onStick(stickX[side], stickY[side], side == 1)
+                // Past half way, each of the eight directions clicks like a notch.
+                val zone = if (length * scale < .5f) -1
+                    else Math.floorMod(Math.round(atan2(ay, ax) / (PI.toFloat() / 4)), 8)
+                if (zone != stickZone[side]) {
+                    if (zone >= 0) notch(side == 1)
+                    stickZone[side] = zone
+                }
+                invalidate()
+            } else if (event.getPointerId(i) == padId) {
                 val ax = x - geometry.pad.cx
                 val ay = y - geometry.pad.cy
                 if (hypot(ax, ay) > geometry.pad.w * .11f) {
@@ -363,7 +401,18 @@ internal class GamepadView(
         return if (nearest >= 0 && best < keys[nearest].w * .6f) FACE_BITS[nearest] else 0
     }
 
+    private fun releaseStick(side: Int) {
+        if (side < 0 || stickId[side] == -1) return
+        stickId[side] = -1
+        stickZone[side] = -1
+        stickX[side] = 0f
+        stickY[side] = 0f
+        listener.onStick(0f, 0f, side == 1)
+        invalidate()
+    }
+
     fun release() {
+        for (side in stickId.indices) releaseStick(side)
         padId = -1
         touch = ActiveInput.idle
         update(false)
@@ -416,6 +465,12 @@ internal class GamepadView(
 
     private fun tick(right: Boolean) {
         if (feedback.buttonFeedback) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        blip(right)
+    }
+
+    /** A lighter tick for a stick moving into a new direction. */
+    private fun notch(right: Boolean) {
+        if (feedback.buttonFeedback) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         blip(right)
     }
 }

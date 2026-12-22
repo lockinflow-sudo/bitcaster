@@ -450,7 +450,10 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             "github.com/lockinflow-sudo/bitcaster.\n\nDon’t sell BitCaster with the Snes9x core inside.", 14f, muted).apply {
             setPadding(dp(10), dp(4), dp(10), dp(8))
         })
-        for (each in License.entries) sheet.addEntry(entry(each.title, each.about) { license = each; open(Page.LICENSE) })
+        for (each in License.entries) {
+            if (each == License.PPSSPP && !BuildConfig.PSP || each == License.PLAY && !BuildConfig.PS2) continue
+            sheet.addEntry(entry(each.title, each.about) { license = each; open(Page.LICENSE) })
+        }
     }
 
     fun showGameplay() {
@@ -519,7 +522,8 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
     }
 
     fun showLicense() {
-        val text = assets.open("licenses/${license.file}").bufferedReader().use { it.readText() }
+        val file = if (license == License.PPSSPP) "ppsspp.txt" else license.file
+        val text = assets.open("licenses/$file").bufferedReader().use { it.readText() }
         // The originals are indented for a wide page.
         sheet.control(label(text.lines().joinToString("\n") { it.trim() }.trim(), 12f, muted).apply {
             setPadding(dp(10), dp(8), dp(10), dp(8))

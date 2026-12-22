@@ -17,6 +17,7 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
     private data class Snapshot(val state: ByteArray, val ram: ByteArray?)
     @Volatile private var latest: Snapshot? = null
     private val gate = CoreGate()
+    val hardware = Console.forFile(files.game)?.hardware == true
     var ready = false
         private set
 
@@ -38,7 +39,7 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
     }
 
     // The GL queue still accepts events while paused. Never wait on a latch on the UI thread.
-    private suspend fun <T> onCore(block: () -> T): T? = withTimeoutOrNull(500) {
+    private suspend fun <T> onCore(block: () -> T): T? = withTimeoutOrNull(if (hardware) 5000L else 500L) {
         suspendCancellableCoroutine { result ->
             view.queueEvent {
                 // After teardown nothing resumes, and the timeout answers null.
@@ -50,7 +51,7 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
     private fun capture(): Snapshot? {
         val started = SystemClock.elapsedRealtimeNanos()
         val state = runCatching { view.serializeState(false) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        val ram = runCatching { view.serializeSRAM(false) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val ram = if (hardware) null else runCatching { view.serializeSRAM(false) }.getOrNull()?.takeIf { it.isNotEmpty() }
         if (BuildConfig.DEBUG) {
             val micros = (SystemClock.elapsedRealtimeNanos() - started) / 1000
             Log.d("BitCasterPerf", "Recovery capture ${state.size} bytes in $micros µs")
@@ -67,9 +68,18 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
         val ok = source == null || restore(source)
         if (ok && source == files.handoff) withContext(Games.io) { files.handoff.delete() }
         ready = true
-        if (latest == null) refresh()
+        if (!hardware && latest == null) refresh()
         return ok
     }
+
+    /**
+     * PCSX ReARMed reads sticks only from a DualShock: RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1).
+     * It starts in digital mode like the real pad, so games without analog support still see a plain pad.
+     */
+    suspend fun dualShock() = onCore {
+        for (port in 0..1) view.setControllerType(port, 0x205)
+        true
+    } == true
 
     /** FCEUmm enables Four Score when either extra port has a Gamepad. */
     suspend fun fourScore(enabled: Boolean) = onCore {
@@ -84,16 +94,19 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
     }
 
     suspend fun restore(file: File): Boolean {
-        val data = withContext(Games.io) { runCatching { file.readBytes() }.getOrNull() } ?: return false
+        val data = withContext(Games.io) { runCatching { file.readState() }.getOrNull() } ?: return false
         return onCore {
-            view.unserializeState(data, false).also { if (it) capture() }
+            view.unserializeState(data, false).also {
+                if (it && hardware) latest = Snapshot(data, null)
+                else if (it) capture()
+            }
         } == true
     }
 
     suspend fun reset() = onCore { view.reset(false); capture(); true } == true
 
     private fun persist(snapshot: Snapshot, slot: File): Boolean = runCatching {
-        slot.replaceBytes(snapshot.state)
+        slot.replaceState(snapshot.state)
         snapshot.ram?.let { files.sram.replaceBytes(it) }
     }.isSuccess
 

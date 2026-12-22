@@ -11,6 +11,16 @@ class PlayerInputsTest {
         { p, x, y -> log.add("$p move $x $y") })
     private val pads = (1..9).map { PlayerInputs.Pad(it, "pad$it", "Same model") }
 
+    @Test fun analogTouchOverridesPhysicalStickAndDisconnectCentersIt() {
+        val players = PlayerInputs(1, { _, _, _ -> }, { _, _, _ -> }) { x, y, _ -> log.add("$x $y") }
+        players.assign(0, pads.first())
+        players.stick(.5f, 0f)
+        players.stick(0f, -1f, touch = true)
+        players.stick(0f, 0f, touch = true)
+        players.update(emptyList())
+        assertEquals(listOf("0.5 0.0", "0.0 -1.0", "0.5 0.0", "0.0 0.0"), log)
+    }
+
     @Test fun hostBadgesKeepPlayerNumbersWhenAControllerLeaves() {
         assertTrue(guestBadges(listOf("Solo pad")).isEmpty())
         assertEquals(listOf(Player.P2), guestBadges(listOf(null, "Phone", null, null)))

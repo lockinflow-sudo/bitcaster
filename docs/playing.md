@@ -104,5 +104,23 @@ Open **Settings → Gameplay → Vibration** on the home screen or while paused.
 
 - Swipe the controller carousel or tap a neighboring system to choose All systems, NES, Game Boy, SNES or PlayStation. Game Boy includes Game Boy Color. SNES and PlayStation games play in landscape, with four face buttons and shoulder keys. For a PlayStation game with a `.cue` file, select the `.cue` and all its `.bin` files together in **+ Add**. The library shows the game once, and deleting it removes its tracks. Search covers all systems, including the cartridge in the slot.
 - **PRESS TO RESUME** shows the newest autosave for your selected system, or the most recent one overall in All systems. It appears only after a game has an autosave.
+- BitCaster compresses manual save states and autosaves on every system. Existing states still load and switch to the compressed format the next time you save to that slot. Older builds can't read compressed states. In-game battery saves keep their original format.
 - **SHELFED** counts the remaining games, sorted alphabetically. Press a cartridge to start with its battery save. Use **⋮** to continue an older autosave or delete a game and its saves after confirmation.
 - Use **+ Add** to import a game or ZIP containing multiple games. The original files stay on the phone.
+
+## PlayStation 2 (experimental)
+
+In a PS2-enabled build, choose **+ Add → PlayStation 2**. Select an ISO, CHD,
+CSO v1 or homebrew ELF directly. Choose **Other systems** for PSP and original
+PlayStation discs. A filename alone can't distinguish these systems.
+
+BitCaster copies the file into private storage and leaves the original in place.
+Allow space for the entire file. Compressed discs stay compressed. The import
+limit is 9 GiB per disc or 32 MiB for an ELF. A recognized file can still be
+incompatible with Play!.
+
+Use the two touch sticks or a physical controller. The core supports one player.
+Use a physical pad for L3 and R3. Pause to save or load a state. Exiting to
+the library creates a separate autosave. PS2 games share virtual memory cards,
+which are kept when you delete a game. Save in-game as well while PS2 support
+is experimental.

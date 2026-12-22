@@ -20,10 +20,21 @@ enum class Console(
     SNES("SNES", "libsnes9x_libretro_android.so", setOf("sfc", "smc"), 4f / 3, 0f, PadStyle.SNES),
     // A .cue sheet is the game and its .bin tracks sit beside it. A lone .bin plays games with one track.
     PLAYSTATION("PlayStation", "libpcsx_rearmed_libretro_android.so", setOf("chd", "pbp", "cue", "bin"), 4f / 3, 0f,
-        PadStyle.PLAYSTATION, disc = true);
+        PadStyle.PLAYSTATION, disc = true),
+    PSP("PSP", "libppsspp_libretro_android.so", setOf("iso", "cso"), 480f / 272, 0f, PadStyle.PSP, disc = true),
+    PS2("PlayStation 2", "libplay_libretro_android.so", setOf("elf", "iso", "chd", "cso"), 4f / 3, 0f,
+        PadStyle.PS2, disc = true);
+
+    val hardware get() = this == PSP || this == PS2
+    val available get() = when (this) {
+        PSP -> BuildConfig.PSP
+        PS2 -> BuildConfig.PS2
+        else -> true
+    }
 
     // Large states stall emulation during serialization. Pause and display handoffs still capture immediately.
     internal val recoveryIntervalMs get() = when (this) {
+        PSP, PS2 -> 0L // Explicit, background and handoff saves only. Never poll large GPU states.
         PLAYSTATION, SNES -> 15_000L
         NES, GAME_BOY -> 3_000L
     }
@@ -32,7 +43,13 @@ enum class Console(
     val landscape get() = style.diamond
 
     companion object {
-        fun forFile(file: File): Console? = entries.firstOrNull { file.extension.lowercase() in it.extensions }
+        // PS1 and PSP already own .chd and .iso/.cso in the original library.
+        const val PS2_FOLDER = ".ps2"
+        fun forFile(file: File): Console? {
+            val ext = file.extension.lowercase()
+            if (file.parentFile?.name == PS2_FOLDER) return PS2.takeIf { ext in it.extensions }
+            return entries.firstOrNull { ext in it.extensions }
+        }
     }
 }
 
@@ -83,10 +100,11 @@ class GameFiles(private val root: File, val game: File) {
     // A 0.1 save has no console info. Preserve a copy for every matching ROM before removing it.
     fun migrate(library: List<File>) {
         key.parentFile!!.mkdirs()
+        if (Console.forFile(game)?.hardware == true) return
         for (ext in listOf("srm", "state")) {
             val old = File(root, "${game.nameWithoutExtension}.$ext")
             if (!old.isFile) continue
-            val matches = library.filter { it.nameWithoutExtension == game.nameWithoutExtension }
+            val matches = library.filter { it.nameWithoutExtension == game.nameWithoutExtension && Console.forFile(it)?.hardware != true }
             for (other in matches) {
                 val target = GameFiles(root, other).slot(ext)
                 if (!target.exists()) target.replaceBytes(old.readBytes())
@@ -109,10 +127,12 @@ class GameFiles(private val root: File, val game: File) {
     }
 }
 
-fun File.replaceBytes(bytes: ByteArray) {
+fun File.replaceBytes(bytes: ByteArray) = replaceFile { it.writeBytes(bytes) }
+
+internal fun File.replaceFile(write: (File) -> Unit) {
     val temp = File(parentFile, "$name.tmp")
     try {
-        temp.writeBytes(bytes)
+        write(temp)
         check(temp.renameTo(this))
     } finally {
         temp.delete()

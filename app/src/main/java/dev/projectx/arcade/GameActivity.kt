@@ -156,6 +156,13 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         Skins.load(this)
         val game = File(intent.getStringExtra(EXTRA_GAME) ?: run { finish(); return })
         val console = Console.forFile(game) ?: run { finish(); return }
+        if (!console.available) { finish(); return }
+        val psp = console == Console.PSP
+        if (console.hardware && getSystemService(android.app.ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion < 0x30000) {
+            toast("${console.label} needs OpenGL ES 3.")
+            finish()
+            return
+        }
         files = Games.files(this, game)
         style = console.style
         rotate()
@@ -169,6 +176,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             core.view.sendKeyEvent(if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, port)
         }, { port, x, y ->
             core.view.sendMotionEvent(GLRetroView.MOTION_SOURCE_DPAD, x.toFloat(), y.toFloat(), port)
+        }, { x, y, right ->
+            val source = if (right) GLRetroView.MOTION_SOURCE_ANALOG_RIGHT else GLRetroView.MOTION_SOURCE_ANALOG_LEFT
+            core.view.sendMotionEvent(source, x, y, 0)
+            if (x != 0f || y != 0f) monitor?.input()
         })
         if (savedInstanceState != null) {
             val connected = input.gamepads()
@@ -192,13 +203,15 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         onBackPressedDispatcher.addCallback(this) { onMenu() }
 
         lifecycleScope.launch {
-            val ram = withContext(Games.io) {
+            val setup = withContext(Games.io) {
                 runCatching {
                     files.migrate(Games.list(this@GameActivity))
-                    files.sram.takeIf(File::isFile)?.readBytes()
+                    val system = if (psp) pspSystem(this@GameActivity) else Games.system(this@GameActivity)
+                    system.absolutePath to if (console.hardware) null else files.sram.takeIf(File::isFile)?.readBytes()
                 }
             }
-            if (ram.isFailure) {
+            if (setup.isFailure) {
+                android.util.Log.e("BitCaster", "Game setup failed", setup.exceptionOrNull())
                 toast("Couldn’t open game saves.")
                 finish()
                 return@launch
@@ -215,12 +228,22 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             val view = GLRetroView(tv?.context ?: this@GameActivity, GLRetroViewData(this@GameActivity).apply {
                 coreFilePath = console.core
                 gameFilePath = game.absolutePath
-                systemDirectory = Games.system(this@GameActivity).absolutePath
+                systemDirectory = setup.getOrThrow().first
                 savesDirectory = Games.saves(this@GameActivity).absolutePath
-                saveRAMState = ram.getOrNull()
+                saveRAMState = setup.getOrThrow().second
                 shader = ShaderConfig.Sharp
                 // The core crops the side borders by default, and some games draw their HUD there.
                 if (console == Console.PLAYSTATION) variables = arrayOf(Variable("pcsx_rearmed_show_overscan", "auto"))
+                if (psp) variables = arrayOf(
+                    Variable("ppsspp_backend", "opengl"),
+                    Variable("ppsspp_cpu_core", "JIT"),
+                    Variable("ppsspp_fast_memory", "disabled"),
+                    Variable("ppsspp_internal_resolution", "480x272"),
+                    Variable("ppsspp_texture_scaling_level", "disabled"),
+                    Variable("ppsspp_frameskip", "disabled"),
+                    Variable("ppsspp_auto_frameskip", "disabled"),
+                    Variable("ppsspp_software_rendering", "disabled"),
+                )
                 rumbleEventsEnabled = feedback.available
                 // Give the audio buffer more headroom during casting.
                 preferLowLatencyAudio = tv == null
@@ -244,6 +267,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             }
             launch(start = CoroutineStart.UNDISPATCHED) {
                 view.getGLRetroEvents().first { it is GLRetroView.GLRetroEvents.FrameRendered }
+                // Before restoring, so a saved state comes back with the same pad plugged in.
+                if (console == Console.PLAYSTATION) core.dualShock()
                 if (!core.start(intent.getBooleanExtra(EXTRA_CONTINUE, false) || savedInstanceState != null)) {
                     toast("Couldn’t restore progress.")
                 }
@@ -254,7 +279,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 }
                 syncPlayback()
                 recheck()
-                while (isActive) {
+                while (isActive && console.recoveryIntervalMs > 0) {
                     delay(console.recoveryIntervalMs)
                     if (playing) core.refresh()
                 }
@@ -372,7 +397,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
 
     private fun switchDisplay() = action {
         val lost = tv?.let { !it.isShowing || !Tv.isTv(it.display) } == true
-        if (core.ready && !core.save(files.handoff, allowFallback = true) && !lost) {
+        if (core.ready && !core.save(files.handoff, allowFallback = lost || !core.hardware) && !lost) {
             phoneChosen = tv == null
             toast("Couldn’t save progress. Try again.")
             return@action
@@ -459,7 +484,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             }
             if (connected != null) option("Stop casting") {
                 action {
-                    if (core.save(files.auto, allowFallback = true)) {
+                    if (core.save(files.auto, allowFallback = !core.hardware)) {
                         Tv.stop(this@GameActivity, connected)
                     } else toast("Couldn’t save. Try again.")
                 }
@@ -475,7 +500,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             option("Restart game") { confirmRestart() }
             option("Exit to games", danger) {
                 action {
-                    if (core.save(files.auto, allowFallback = true)) {
+                    if (core.save(files.auto, allowFallback = !core.hardware)) {
                         leaving = true
                         finish()
                     } else {
@@ -820,6 +845,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         }, 5000)
     }
 
+    override fun onStick(x: Float, y: Float, right: Boolean) = players.stick(x, y, touch = true, right = right)
+
     override fun onDpad(x: Int, y: Int) {
         players.move(0, x, y, touch = true)
     }
@@ -875,8 +902,24 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         if (port < 0 || !event.isFromSource(InputDevice.SOURCE_JOYSTICK))
             return super.dispatchGenericMotionEvent(event)
         if (playing && ::core.isInitialized) {
-            val x = event.direction(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_X)
-            val y = event.direction(MotionEvent.AXIS_HAT_Y, MotionEvent.AXIS_Y)
+            fun analog(xAxis: Int, yAxis: Int, right: Boolean) {
+                val ax = event.getAxisValue(xAxis)
+                val ay = event.getAxisValue(yAxis)
+                val length = kotlin.math.hypot(ax, ay)
+                val flat = event.device?.getMotionRange(xAxis, event.source)?.flat ?: 0f
+                val scale = if (length <= maxOf(.12f, flat)) 0f else 1 / maxOf(1f, length)
+                players.stick(ax * scale, ay * scale, right = right)
+            }
+            if (style.analog) analog(MotionEvent.AXIS_X, MotionEvent.AXIS_Y, false)
+            if (style.twinSticks) {
+                if (event.device?.getMotionRange(MotionEvent.AXIS_Z, event.source) != null)
+                    analog(MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, true)
+                else analog(MotionEvent.AXIS_RX, MotionEvent.AXIS_RY, true)
+            }
+            val x = if (style.analog) event.getAxisValue(MotionEvent.AXIS_HAT_X).toInt()
+                else event.direction(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_X)
+            val y = if (style.analog) event.getAxisValue(MotionEvent.AXIS_HAT_Y).toInt()
+                else event.direction(MotionEvent.AXIS_HAT_Y, MotionEvent.AXIS_Y)
             if (players.move(port, x, y) && (x != 0 || y != 0) && port == 0) monitor?.input()
         }
         return true

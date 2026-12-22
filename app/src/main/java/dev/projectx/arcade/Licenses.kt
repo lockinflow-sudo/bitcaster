@@ -10,6 +10,8 @@ internal enum class License(val title: String, val about: String, val file: Stri
     FCEUMM("FCEUmm", "NES  ·  GPL-2.0 or later", "gpl-2.0.txt"),
     GAMBATTE("Gambatte", "Game Boy  ·  GPL-2.0", "gpl-2.0.txt"),
     PCSX("PCSX ReARMed", "PlayStation  ·  GPL-2.0", "gpl-2.0.txt"),
+    PLAY("Play!", "PlayStation 2  ·  BSD 2-Clause", "play.txt"),
+    PPSSPP("PPSSPP", "PSP  ·  GPL-2.0 or later", "gpl-2.0.txt"),
     LIBRETRODROID("LibretroDroid", "Runs the emulator cores  ·  GPL-3.0", "gpl-3.0.txt"),
     LIBRETRO("libretro-common", "Used by LibretroDroid  ·  MIT", "mit-libretro.txt"),
     APACHE("AndroidX, Kotlin and Oboe", "App libraries and sound  ·  Apache-2.0", "apache-2.0.txt");

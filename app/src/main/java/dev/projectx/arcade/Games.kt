@@ -15,7 +15,10 @@ object Games {
     fun system(context: Context) = File(context.filesDir, "system").apply { mkdirs() }
 
     fun list(context: Context): List<File> {
-        val files = dir(context).listFiles().orEmpty().filter { Console.forFile(it) != null }
+        val root = dir(context)
+        val files = root.listFiles().orEmpty().filter { it.isFile && Console.forFile(it)?.available == true }.toMutableList()
+        if (BuildConfig.PS2) File(root, Console.PS2_FOLDER).listFiles().orEmpty()
+            .filterTo(files) { it.isFile && Console.forFile(it) == Console.PS2 }
         val tracks = tracksIn(files)
         return files.filter { it.name !in tracks }.sortedBy { it.name.lowercase() }
     }
@@ -28,14 +31,16 @@ object Games {
      * Copies a picked file in. A .zip is unpacked: every game inside it this build can run is added.
      * Returns the games added (empty when there was nothing playable). Throws if the import fails, adding nothing.
      */
-    fun import(context: Context, uri: Uri): List<File> {
-        val name = displayName(context, uri) ?: return emptyList()
-        val input = context.contentResolver.openInputStream(uri) ?: return emptyList()
-        return input.use { GameImport(dir(context)).add(name, it) }
+    fun import(context: Context, uri: Uri, ps2: Boolean = false, progress: (String, Int) -> Unit = { _, _ -> }): List<File> {
+        val resolver = context.contentResolver
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val (name, length) = resolver.query(uri, columns, null, null, null)?.use {
+            if (!it.moveToFirst()) return emptyList()
+            val size = it.getColumnIndex(OpenableColumns.SIZE)
+            val bytes = if (size >= 0 && !it.isNull(size)) it.getLong(size).takeIf { n -> n > 0 } else null
+            (it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) ?: return emptyList()) to bytes
+        } ?: return emptyList()
+        val input = resolver.openInputStream(uri) ?: return emptyList()
+        return input.use { GameImport(dir(context), progress = progress).add(name, it, length, ps2) }
     }
-
-    private fun displayName(context: Context, uri: Uri): String? =
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }
 }

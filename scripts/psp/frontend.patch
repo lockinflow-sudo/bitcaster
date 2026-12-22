@@ -1,0 +1,87 @@
+diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
+index 60640c4..4fc33ef 100644
+--- a/libretrodroid/src/main/cpp/libretrodroid.cpp
++++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
+@@ -570,15 +570,13 @@ void LibretroDroid::reset() {
+     core->retro_reset();
+ }
+ 
+-std::pair<int8_t*, size_t> LibretroDroid::serializeState() {
++std::vector<int8_t> LibretroDroid::serializeState() {
+     std::lock_guard<std::mutex> lock(coreLock);
+ 
+     size_t size = core->retro_serialize_size();
+-    auto data = new int8_t[size];
+-
+-    core->retro_serialize(data, size);
+-
+-    return std::pair(data, size);
++    std::vector<int8_t> data(size);
++    if (!size || !core->retro_serialize(data.data(), size)) return {};
++    return data;
+ }
+ 
+ void LibretroDroid::resetCheat() {
+diff --git a/libretrodroid/src/main/cpp/libretrodroid.h b/libretrodroid/src/main/cpp/libretrodroid.h
+index b507aee..c92d867 100644
+--- a/libretrodroid/src/main/cpp/libretrodroid.h
++++ b/libretrodroid/src/main/cpp/libretrodroid.h
+@@ -67,7 +67,7 @@ public:
+     void setCheat(unsigned index, bool enabled, const std::string& code);
+     void resetCheat();
+ 
+-    std::pair<int8_t*, size_t> serializeState();
++    std::vector<int8_t> serializeState();
+     bool unserializeState(int8_t *data, size_t size);
+ 
+     std::pair<int8_t *, size_t> serializeSRAM();
+diff --git a/libretrodroid/src/main/cpp/libretrodroidjni.cpp b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+index 2ec15cf..41b69c1 100644
+--- a/libretrodroid/src/main/cpp/libretrodroidjni.cpp
++++ b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+@@ -177,6 +177,7 @@ JNIEXPORT jboolean JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_unseri
+     try {
+         jboolean isCopy = JNI_FALSE;
+         jbyte* data = env->GetByteArrayElements(state, &isCopy);
++        if (!data) return JNI_FALSE;
+         jsize size = env->GetArrayLength(state);
+ 
+         bool result = LibretroDroid::getInstance().unserializeState(data, size);
+@@ -196,10 +197,10 @@ JNIEXPORT jbyteArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_seri
+     jclass obj
+ ) {
+     try {
+-        auto [data, size] = LibretroDroid::getInstance().serializeState();
+-
++        auto data = LibretroDroid::getInstance().serializeState();
++        auto size = static_cast<jsize>(data.size());
+         jbyteArray result = env->NewByteArray(size);
+-        env->SetByteArrayRegion(result, 0, size, data);
++        if (result && size) env->SetByteArrayRegion(result, 0, size, data.data());
+ 
+         return result;
+ 
+diff --git a/libretrodroid/src/main/cpp/rumble.h b/libretrodroid/src/main/cpp/rumble.h
+index 354ec2f..140d961 100644
+--- a/libretrodroid/src/main/cpp/rumble.h
++++ b/libretrodroid/src/main/cpp/rumble.h
+@@ -15,6 +15,7 @@
+  *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  */
+ 
++#include <functional>
+ #ifndef LIBRETRODROID_RUMBLE_H
+ #define LIBRETRODROID_RUMBLE_H
+ 
+diff --git a/libretrodroid/src/main/cpp/utils/javautils.h b/libretrodroid/src/main/cpp/utils/javautils.h
+index 3ff492a..fa35dfc 100644
+--- a/libretrodroid/src/main/cpp/utils/javautils.h
++++ b/libretrodroid/src/main/cpp/utils/javautils.h
+@@ -15,6 +15,7 @@
+  *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  */
+ 
++#include <functional>
+ #ifndef LIBRETRODROID_JAVAUTILS_H
+ #define LIBRETRODROID_JAVAUTILS_H
+ 
