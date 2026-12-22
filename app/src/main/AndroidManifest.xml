@@ -23,6 +23,41 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+                Share to BitCaster, or open a game with it. Games have no standard file type, so most apps
+                call them octet-stream. Only content links are accepted, so no storage permission is needed.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-nes-rom" />
+                <data android:mimeType="application/x-gameboy-rom" />
+                <data android:mimeType="application/x-gameboy-color-rom" />
+                <data android:mimeType="application/x-gba-rom" />
+                <data android:mimeType="application/x-snes-rom" />
+                <data android:mimeType="application/vnd.nintendo.snes.rom" />
+                <data android:mimeType="application/x-cue" />
+            </intent-filter>
+            <!-- A share carries its file in an extra, so this filter names no scheme. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-nes-rom" />
+                <data android:mimeType="application/x-gameboy-rom" />
+                <data android:mimeType="application/x-gameboy-color-rom" />
+                <data android:mimeType="application/x-gba-rom" />
+                <data android:mimeType="application/x-snes-rom" />
+                <data android:mimeType="application/vnd.nintendo.snes.rom" />
+                <data android:mimeType="application/x-cue" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".ControllerActivity"

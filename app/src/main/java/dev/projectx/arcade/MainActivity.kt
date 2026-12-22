@@ -1,11 +1,14 @@
 package dev.projectx.arcade
 
+import android.content.ContentResolver
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.addCallback
+import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -55,7 +58,20 @@ class MainActivity : ComponentActivity() {
         override fun onDisplayRemoved(id: Int) = showTv()
         override fun onDisplayChanged(id: Int) = showTv()
     }
-    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::importGames)
+    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) lifecycleScope.launch {
+            val used = withContext(Games.io) { runCatching { GameFolder.use(this@MainActivity, tree) } }
+            if (used.isFailure) toast("Couldn’t use that folder. Try another one.")
+            else {
+                toast("Looking for games in ${GameFolder.name(this@MainActivity)}…")
+                scanFolder()
+            }
+        }
+    }
+
+    /** Picked, shared or opened with BitCaster. */
+    private fun importGames(uris: List<Uri>) {
         if (uris.isNotEmpty()) lifecycleScope.launch {
             // A .cue sheet comes with its .bin tracks, so several files can be picked at once.
             val result = withContext(Games.io) {
@@ -87,6 +103,56 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Copies in new games from the games folder, if there is one. */
+    private fun scanFolder() {
+        if (GameFolder.uri(this) == null) return
+        lifecycleScope.launch {
+            val scan = withContext(Games.io) { GameFolder.scan(this@MainActivity) } ?: return@launch
+            val games = scan.added.filter { it.name !in tracksIn(scan.added) }
+            if (scan.added.isNotEmpty()) refresh()
+            when {
+                scan.lost -> toast("BitCaster can no longer open your games folder. Choose it again in + Add.")
+                scan.failed -> toast("Couldn’t add every game from the games folder. Check that there’s space.")
+                scan.skipped > 0 -> toast("Skipped ${scan.skipped} files in the games folder that were too large or damaged.")
+                games.size == 1 -> toast("Added ${games.first().nameWithoutExtension} from the games folder")
+                games.size > 1 -> toast("Added ${games.size} games from the games folder")
+            }
+        }
+    }
+
+    private fun addOptions() {
+        sheet = Sheet(this, "Add games").apply {
+            option("Choose files", mint) { chooseFile() }
+            val folder = GameFolder.name(this@MainActivity)
+            if (folder == null) {
+                item("Use a games folder", "Adds new games from it each time you open BitCaster", close = true) {
+                    pickFolder.launch(null)
+                }
+            } else {
+                item("Check $folder", "Adds games new to the folder", close = true) { scanFolder() }
+                item("Change games folder", null, close = true) { pickFolder.launch(null) }
+                item("Stop using $folder", "Games already added stay in the library", close = true) {
+                    lifecycleScope.launch { withContext(Games.io) { GameFolder.forget(this@MainActivity) } }
+                }
+            }
+            show()
+        }
+    }
+
+    /** A game shared to BitCaster, or opened with it from a file manager or a download. */
+    private fun received(intent: Intent?): List<Uri> = when (intent?.action) {
+        Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+        Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        Intent.ACTION_SEND_MULTIPLE ->
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        else -> emptyList()
+    }.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        importGames(received(intent))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -204,6 +270,8 @@ class MainActivity : ComponentActivity() {
         shelf.addView(noMatches, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
         setContentView(root)
         if (searching) search.requestFocus() else top.requestFocus()
+        // Only once: a recreated activity would add the shared game again.
+        if (savedInstanceState == null) importGames(received(intent))
     }
 
     private fun header() = FrameLayout(this).apply {
@@ -285,7 +353,7 @@ class MainActivity : ComponentActivity() {
                     gravity = Gravity.CENTER
                     setPadding(dp(6), dp(9), dp(6), dp(19))
                 })
-                addView(hardwareKey("+  Add game", true).apply { tap { chooseFile() } }, MATCH_PARENT, dp(54))
+                addView(hardwareKey("+  Add game", true).apply { tap { addOptions() } }, MATCH_PARENT, dp(54))
                 addView(hardwareKey("Use this device as a gamepad").apply { tap { useAsController() } },
                     LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
                 addView(label(".nes   .gb   .gbc   .gba   .sfc   .chd   .cue   .zip", 14f, muted).apply {
@@ -330,7 +398,7 @@ class MainActivity : ComponentActivity() {
             doAfterTextChanged { if (searching) showResults(true) }
         }
         field.addView(search, LinearLayout.LayoutParams(0, dp(48), 1f))
-        addGame = hardwareKey("+ Add", true).apply { tap { chooseFile() } }
+        addGame = hardwareKey("+ Add", true).apply { tap { addOptions() } }
         addView(addGame,
             LinearLayout.LayoutParams(dp(78), dp(48)).apply { marginStart = dp(8) })
         cancelSearch = label("×", 26f, mint).apply {
@@ -366,6 +434,7 @@ class MainActivity : ComponentActivity() {
         displays.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         showTv()
         refresh()
+        scanFolder()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -504,7 +573,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val HELP_PLAYING =
-    "1.  Tap + Add and choose a backup or homebrew game. A ZIP can hold several games.\n" +
+    "1.  Tap + Add and choose a backup or homebrew game. A ZIP can hold several games. " +
+        "Or choose a games folder, and BitCaster adds new games from it each time you open it. " +
+        "You can also share a game to BitCaster from another app.\n" +
         "2.  Swipe the controllers to pick a system. Search finds games on every system.\n" +
         "3.  Tap a cartridge on the shelf to start. The top cartridge resumes your last game.\n" +
         "4.  Tap ••• or press Back to pause. Leaving the app keeps your place. Tap Save to keep a copy you can load later.\n\n" +

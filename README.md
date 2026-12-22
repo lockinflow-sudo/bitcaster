@@ -33,7 +33,7 @@ You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most And
 
 Nothing to play yet? Try [Robot Hop](demo/README.md), a small test game we made for NES and Game Boy Color.
 
-Tap **+ Add** and choose a file:
+Tap **+ Add**, then **Choose files** to pick games, or **Use a games folder** to pick a folder of them. BitCaster adds the games in that folder and its subfolders, and each time you open the app it adds any new ones. You can also share a game to BitCaster, or open one with it, from a file manager or a download.
 
 | System | Files |
 | --- | --- |
@@ -45,7 +45,7 @@ Tap **+ Add** and choose a file:
 | PlayStation | `.cue` with its `.bin` tracks (pick them together), `.bin`, `.chd`, `.pbp` |
 | Several games at once | `.zip` |
 
-BitCaster copies each game into its own storage and leaves your original alone. **Uninstalling BitCaster deletes its copies and your saves.**
+BitCaster copies each game into its own storage and leaves your original alone. A game you delete in BitCaster isn't added again from the games folder. **Uninstalling BitCaster deletes its copies and your saves.**
 
 ## Play on a TV
 
