@@ -8,7 +8,28 @@ def signing = new Properties()
 def signingFile = rootProject.file('keystore.properties')
 if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
 
+// -PcustomCores uses the trimmed arm64 cores and leak-fixed LibretroDroid built by scripts/build-cores.sh.
+def customCores = providers.gradleProperty('customCores').present
+def coresDir = rootProject.file('.tmp/cores')
+if (customCores) {
+    if (providers.gradleProperty('emulator').present || providers.gradleProperty('arm32').present)
+        throw new GradleException('customCores builds arm64-v8a only.')
+    for (name in [
+        'liblibretrodroid.so',
+        'jniLibs/arm64-v8a/libfceumm_libretro_android.so',
+        'jniLibs/arm64-v8a/libgambatte_libretro_android.so',
+        'jniLibs/arm64-v8a/libmgba_libretro_android.so',
+        'jniLibs/arm64-v8a/libpcsx_rearmed_libretro_android.so',
+        'jniLibs/arm64-v8a/libsnes9x_libretro_android.so',
+    ]) {
+        if (!new File(coresDir, name).isFile()) throw new GradleException('Run scripts/build-cores.sh first.')
+    }
+}
+
 android {
+    if (customCores) {
+        sourceSets.main.jniLibs.srcDirs = [new File(coresDir, 'jniLibs')]
+    }
     def linked = providers.gradleProperty('linkedPlay').isPresent()
     // -PlinkedPlay builds the Linked Play edition: Android 13 or newer, with network access walled off from games.
     if (linked) {
@@ -73,10 +94,25 @@ androidComponents {
     }
 }
 
+// Reuse the verified AAR's Java API, resources and consumer rules. Replace just its native
+// library with the same revision built with the serializeState/serializeSRAM ownership fix.
+def frontend = 'com.github.Swordfish90:LibretroDroid:0.14.0'
+if (customCores) {
+    configurations.create('frontendAar') { transitive = false }
+    dependencies.add('frontendAar', frontend + '@aar')
+    def patched = tasks.register('patchedFrontend', Zip) {
+        archiveFileName = 'frontend.aar'
+        destinationDirectory = layout.buildDirectory.dir('customCores')
+        from(zipTree(configurations.frontendAar.elements.map { it.first().asFile })) { exclude 'jni/**' }
+        from(new File(coresDir, 'liblibretrodroid.so')) { into 'jni/arm64-v8a' }
+    }
+    dependencies.add('implementation', files(patched))
+}
+
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     // Emulator frontend that powers Lemuroid (GPL-3.0). Runs libretro cores and draws them into a GLSurfaceView.
-    implementation 'com.github.Swordfish90:LibretroDroid:0.14.0'
+    if (!customCores) implementation frontend
     implementation 'androidx.activity:activity-ktx:1.10.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.9.1'
 }
