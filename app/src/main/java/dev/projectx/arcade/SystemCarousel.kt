@@ -113,6 +113,7 @@ private class SystemCard(context: Context, val center: Boolean) : Instrument(con
                 Console.GAME_BOY -> handheld()
                 Console.SNES -> roundPad()
                 Console.PLAYSTATION -> gripPad()
+                Console.GBA -> wideHandheld()
                 null -> {
                     at(10f, -7f, .8f) { c.rotate(10f); nes() }
                     at(-9f, 6f, .75f) { c.rotate(-12f); handheld() }
@@ -184,6 +185,21 @@ private class SystemCard(context: Context, val center: Boolean) : Instrument(con
         dot(41f, -5f, 2.2f, ink, 1.2f)
         line(30.3f, 2.3f, 33.7f, 5.7f, ink, 1.2f); line(30.3f, 5.7f, 33.7f, 2.3f, ink, 1.2f)
         box(21.2f, -6.8f, 3.6f, 3.6f, .4f, ink, 1.2f)
+    }
+
+    /** A handheld held sideways: the screen between a d-pad and two slanted keys, with L and R on top. */
+    private fun Circuit.wideHandheld() {
+        box(-50f, -27f, 22f, 8f, 4f, 0xff6c6880)
+        box(28f, -27f, 22f, 8f, 4f, 0xff6c6880)
+        shell(-55f, -21f, 112f, 50f, 3f, 24f, 0xff79768b)
+        shell(-57f, -24f, 112f, 50f, 3f, 24f, 0xffcfcce0)
+        box(-27f, -18f, 52f, 36f, 4f, 0xff565567)
+        box(-21f, -13f, 40f, 27f, 1f, 0xff2d293e)
+        box(-19f, -11f, 36f, 23f, 1f, 0xff6f63c4)
+        cross(-40f, -2f, .6f)
+        dot(34f, 2f, 4.6f, 0xffd6356c)
+        dot(44f, -6f, 4.6f, 0xffd6356c)
+        repeat(2) { box(30f + it * 9, 13f, 6f, 2f, 1f, 0xff656074) }
     }
 
     private fun Circuit.handheld() {

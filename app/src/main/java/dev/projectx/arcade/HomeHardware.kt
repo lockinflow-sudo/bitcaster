@@ -271,7 +271,7 @@ internal class ContactStrip(context: Context, private val resume: Boolean = fals
     }
 
     fun bind(game: LibraryGame, launch: () -> Unit, options: () -> Unit) {
-        handheld = game.console == Console.GAME_BOY
+        handheld = game.console == Console.GAME_BOY || game.console == Console.GBA
         disc = game.console.disc
         socket.background = if (disc) null else cartridgeSocket
         socket.clipToOutline = !disc

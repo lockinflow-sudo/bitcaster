@@ -22,9 +22,12 @@ enum class PadStyle(
     TWO(listOf("", "A", "B", ""), emptyList()),
     SNES(listOf("X", "A", "B", "Y"), listOf("L", "R")),
     /** The labels name shapes that are drawn, not written. */
-    PLAYSTATION(listOf("△", "○", "✕", "□"), listOf("L1", "R1", "L2", "R2"));
+    PLAYSTATION(listOf("△", "○", "✕", "□"), listOf("L1", "R1", "L2", "R2")),
+    // Linked Play sends the ordinal to the guest phone, so new styles go last.
+    GBA(listOf("", "A", "B", ""), listOf("L", "R"));
 
-    val diamond get() = this != TWO
+    /** Four face buttons in a diamond. Otherwise A and B on a slope. */
+    val diamond get() = faces[0].isNotEmpty()
 }
 
 data class PadLayout(
@@ -129,20 +132,20 @@ data class PadLayout(
                 val cy = y + h / 2
                 val offset = (key + gap) / 2
                 val pad = centered(left, cy, d, d)
-                if (style.diamond) {
+                val a = centered(right + offset, cy - key * buttonRise, key, key)
+                val b = centered(right - offset, cy + key * buttonRise, key, key)
+                if (style.shoulders.isNotEmpty()) {
                     // Shoulders along the top. SELECT and START move inward, and ••• takes the outer corner.
-                    val (north, east, south, west) = diamond(right, cy, d)
+                    val faces = if (style.diamond) diamond(right, cy, d) else null
                     val row = y + h - leverH / 2
                     val shift = 43 * s
                     // ••• stays clear of a cutout on its side.
                     val menuX = min(right + shift, safe.right - 16f - 38 * s)
-                    return PadLayout(true, screen, bezel, pad, south, east,
+                    return PadLayout(true, screen, bezel, pad, faces?.get(2) ?: b, faces?.get(1) ?: a,
                         centered(left + shift, row, leverW, leverH), centered(right - shift, row, leverW, leverH),
-                        centered(menuX, row, 76 * s, leverH), north, west,
+                        centered(menuX, row, 76 * s, leverH), faces?.get(0), faces?.get(3),
                         pairs(shoulders(left, y + leverH / 2, d, 1), shoulders(right, y + leverH / 2, d, -1)))
                 }
-                val a = centered(right + offset, cy - key * buttonRise, key, key)
-                val b = centered(right - offset, cy + key * buttonRise, key, key)
                 val select = centered(left, y + h - leverH / 2, leverW, leverH)
                 val start = centered(right, y + h - leverH / 2, leverW, leverH)
                 val menu = centered(right, y + leverH / 2, 76 * s, leverH)
@@ -161,7 +164,7 @@ data class PadLayout(
             val padX = x + inset + d / 2
             val bankX = x + w - inset - bank / 2
             val row = if (style.diamond) d else max(d, key * 1.64f)
-            val lift = if (style.diamond) leverH + 12 * s else 0f
+            val lift = if (style.shoulders.isNotEmpty()) leverH + 12 * s else 0f
             // The d-pad row and the levers under it form one group, like the controls on a handheld.
             val group = lift + row + 28 * s + leverH
 
@@ -184,14 +187,14 @@ data class PadLayout(
             val start = centered(max(bankX, menu.right + 8 * s + leverW / 2), leverY, leverW, leverH)
             val offset = (key + gap) / 2
             val pad = centered(padX, cy, d, d)
-            if (style.diamond) {
-                val (north, east, south, west) = diamond(bankX, cy, bank)
-                val shoulderY = cy - row / 2 - 12 * s - leverH / 2
-                return PadLayout(false, screen, bezel, pad, south, east, select, start, menu, north, west,
-                    pairs(shoulders(padX, shoulderY, d, 1), shoulders(bankX, shoulderY, bank, -1)))
-            }
             val a = centered(bankX + offset, cy - key * buttonRise, key, key)
             val b = centered(bankX - offset, cy + key * buttonRise, key, key)
+            if (style.shoulders.isNotEmpty()) {
+                val faces = if (style.diamond) diamond(bankX, cy, bank) else null
+                val shoulderY = cy - row / 2 - 12 * s - leverH / 2
+                return PadLayout(false, screen, bezel, pad, faces?.get(2) ?: b, faces?.get(1) ?: a, select, start, menu,
+                    faces?.get(0), faces?.get(3), pairs(shoulders(padX, shoulderY, d, 1), shoulders(bankX, shoulderY, bank, -1)))
+            }
             return PadLayout(false, screen, bezel, pad, b, a, select, start, menu)
         }
     }

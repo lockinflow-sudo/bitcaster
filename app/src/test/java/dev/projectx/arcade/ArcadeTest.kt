@@ -141,6 +141,30 @@ class ArcadeTest {
         }
     }
 
+    @Test fun gbaPadHasShouldersInBothOrientations() {
+        for ((w, h) in listOf(320 to 568, 360 to 640, 360 to 800, 384 to 854, 412 to 915, 480 to 960, 768 to 1024)) {
+            for (wide in listOf(false, true)) {
+                val safe = if (wide) Box(36f, 24f, h - 60f, w - 44f) else Box(0f, 36f, w.toFloat(), h - 68f)
+                val window = if (wide) Box(0f, 0f, h.toFloat(), w.toFloat()) else null
+                val l = checkBounds(safe, Console.GBA.aspect, window = window, style = PadStyle.GBA)
+                assertNull(l.x)
+                assertNull(l.y)
+                assertEquals(2, l.shoulders.size)
+                // A high on the right, B low on the left, both under the shoulders.
+                assertTrue(l.a.cy < l.b.cy && l.a.cx > l.b.cx)
+                assertTrue(l.shoulders[0].cx < l.shoulders[1].cx)
+                for (shoulder in l.shoulders) assertTrue(shoulder.bottom <= minOf(l.pad.y, l.a.y))
+                assertTrue(l.select.y > l.pad.bottom && l.start.y > l.b.bottom)
+            }
+        }
+        for (w in 220..1000 step 23) for (h in 200..1024 step 31) {
+            checkBounds(Box(19f, 7f, w.toFloat(), h.toFloat()), Console.GBA.aspect, style = PadStyle.GBA)
+        }
+        assertFalse(Console.GBA.landscape)
+        assertEquals(Console.GBA, Console.forFile(File("Game.GBA")))
+        assertEquals(Console.GBA, Console.entries.first { it.style == PadStyle.GBA })
+    }
+
     @Test fun onlyFourButtonSystemsAreLandscapeOnly() {
         assertFalse(Console.NES.landscape || Console.GAME_BOY.landscape)
         assertTrue(Console.SNES.landscape && Console.PLAYSTATION.landscape)
@@ -187,7 +211,7 @@ class ArcadeTest {
         safe: Box, aspect: Float = 4f / 3, top: Float = 0f, window: Box? = null, style: PadStyle = PadStyle.TWO,
     ): PadLayout {
         val layout = PadLayout.fit(safe, aspect, top, window,
-            if (style == PadStyle.TWO) Console.NES.buttonRise else 0f, style)
+            if (style.diamond) 0f else Console.NES.buttonRise, style)
         val targets = layout.controls + layout.screen
         val faces = if (style.diamond) listOfNotNull(layout.a, layout.b, layout.x, layout.y) else emptyList()
         for ((index, a) in targets.withIndex()) {
@@ -215,6 +239,7 @@ class ArcadeTest {
         assertEquals("GAME_BOY-Tetris.gb", saveKey(File("Tetris.gb")))
         assertEquals("SNES-Tetris.sfc", saveKey(File("Tetris.sfc")))
         assertEquals("PLAYSTATION-Tetris.chd", saveKey(File("Tetris.chd")))
+        assertEquals("GBA-Tetris.gba", saveKey(File("Tetris.gba")))
         assertNotEquals(saveKey(File("Tetris.gbc")), saveKey(File("Tetris.gb")))
         assertTrue(saveKey(File("水".repeat(80) + ".gb")).toByteArray().size < 240)
     }

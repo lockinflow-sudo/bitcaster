@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
                 missing != null -> toast("Also add the .bin files for ${missing.nameWithoutExtension}.")
                 games.isEmpty() && tracks -> toast("Added the disc tracks.")
                 else -> when (games.size) {
-                    0 -> toast("Pick a .nes, .gb, .gbc, .sfc, .smc, .cue, .bin, .chd, .pbp or .zip file.")
+                    0 -> toast("Pick a .nes, .gb, .gbc, .gba, .sfc, .smc, .cue, .bin, .chd, .pbp or .zip file.")
                     1 -> play(games.first())
                     else -> toast("Added ${games.size} games")
                 }
@@ -288,7 +288,7 @@ class MainActivity : ComponentActivity() {
                 addView(hardwareKey("+  Add game", true).apply { tap { chooseFile() } }, MATCH_PARENT, dp(54))
                 addView(hardwareKey("Use this device as a gamepad").apply { tap { useAsController() } },
                     LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
-                addView(label(".nes   .gb   .gbc   .sfc   .chd   .cue   .zip", 14f, muted).apply {
+                addView(label(".nes   .gb   .gbc   .gba   .sfc   .chd   .cue   .zip", 14f, muted).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(14), 0, 0)
                 })

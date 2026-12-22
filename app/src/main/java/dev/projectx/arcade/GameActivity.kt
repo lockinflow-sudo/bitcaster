@@ -412,7 +412,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         if (!playing || !::core.isInitialized || !core.ready) return
         paused = true
         syncPlayback()
-        if (style.diamond) lifecycleScope.launch { core.refresh() }
+        // Systems with a long recovery interval would otherwise resume from an old snapshot.
+        if ((Console.forFile(files.game)?.recoveryIntervalMs ?: 0L) > 3_000L) lifecycleScope.launch { core.refresh() }
         show()
     }
 

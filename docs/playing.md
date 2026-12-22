@@ -10,7 +10,7 @@ For a two-player test, keep the second phone in **Use this device as a gamepad**
 
 ## Controllers and multiplayer
 
-Open **Pause → Controllers**, or tap the player number in the top bar (except on Game Boy). Each player is a seat, with an icon and the name of what controls it. NES, SNES and PlayStation have two seats, or four on NES with the Four Score. Game Boy and Game Boy Color have one.
+Open **Pause → Controllers**, or tap the player number in the top bar (except on Game Boy and Game Boy Advance). Each player is a seat, with an icon and the name of what controls it. NES, SNES and PlayStation have two seats, or four on NES with the Four Score. Game Boy, Game Boy Color and Game Boy Advance have one.
 
 The phone always controls P1. A gamepad in P1 shares it with the touchscreen, so you can play alone with a controller. A gamepad that connects outside this menu takes the first open seat, starting with P1. A phone used as a controller takes the first open seat from P2.
 
@@ -26,7 +26,7 @@ The host’s top bar shows connected players next to P1. The badges stay visible
 
 Resume and select the multiplayer mode inside the game. Some games check for the adapter at startup. Save your progress before restarting. Seats last for the current game session, including when you move to a TV. Check the seats after reconnecting identical controllers.
 
-SNES and PlayStation support two players. The controller phone switches to landscape and shows the matching face and shoulder buttons. Game Boy and Game Boy Color use one controller port. Link cable play isn’t supported.
+SNES and PlayStation support two players. The controller phone switches to landscape and shows the matching face and shoulder buttons. Game Boy, Game Boy Color and Game Boy Advance use one controller port. Link cable play isn’t supported.
 
 ## Use another Android phone as a controller
 
@@ -102,7 +102,7 @@ Open **Settings → Gameplay → Vibration** on the home screen or while paused.
 
 ## Game slot and shelf
 
-- Swipe the controller carousel or tap a neighboring system to choose All systems, NES, Game Boy, SNES or PlayStation. Game Boy includes Game Boy Color. SNES and PlayStation games play in landscape, with four face buttons and shoulder keys. For a PlayStation game with a `.cue` file, select the `.cue` and all its `.bin` files together in **+ Add**. The library shows the game once, and deleting it removes its tracks. Search covers all systems, including the cartridge in the slot.
+- Swipe the controller carousel or tap a neighboring system to choose All systems, NES, Game Boy, SNES, PlayStation or GBA. Game Boy includes Game Boy Color. GBA games have A and B, plus L and R above them, and play in either orientation. SNES and PlayStation games play in landscape, with four face buttons and shoulder keys. For a PlayStation game with a `.cue` file, select the `.cue` and all its `.bin` files together in **+ Add**. The library shows the game once, and deleting it removes its tracks. Search covers all systems, including the cartridge in the slot.
 - **PRESS TO RESUME** shows the newest autosave for your selected system, or the most recent one overall in All systems. It appears only after a game has an autosave.
 - **SHELFED** counts the remaining games, sorted alphabetically. Press a cartridge to start with its battery save. Use **⋮** to continue an older autosave or delete a game and its saves after confirmation.
 - Use **+ Add** to import a game or ZIP containing multiple games. The original files stay on the phone.

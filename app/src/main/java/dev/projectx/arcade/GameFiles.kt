@@ -20,11 +20,12 @@ enum class Console(
     SNES("SNES", "libsnes9x_libretro_android.so", setOf("sfc", "smc"), 4f / 3, 0f, PadStyle.SNES),
     // A .cue sheet is the game and its .bin tracks sit beside it. A lone .bin plays games with one track.
     PLAYSTATION("PlayStation", "libpcsx_rearmed_libretro_android.so", setOf("chd", "pbp", "cue", "bin"), 4f / 3, 0f,
-        PadStyle.PLAYSTATION, disc = true);
+        PadStyle.PLAYSTATION, disc = true),
+    GBA("GBA", "libmgba_libretro_android.so", setOf("gba"), 3f / 2, .32f, PadStyle.GBA);
 
     // Large states stall emulation during serialization. Pause and display handoffs still capture immediately.
     internal val recoveryIntervalMs get() = when (this) {
-        PLAYSTATION, SNES -> 15_000L
+        PLAYSTATION, SNES, GBA -> 15_000L
         NES, GAME_BOY -> 3_000L
     }
 

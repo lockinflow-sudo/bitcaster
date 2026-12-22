@@ -1,12 +1,13 @@
 # Emulator cores
 
-BitCaster runs games with four libretro cores. They aren't stored in the repo. `scripts/fetch-cores.sh` downloads them from our `cores-2` release and checks them against [cores.sha256](../scripts/cores.sha256).
+BitCaster runs games with five libretro cores. They aren't stored in the repo. `scripts/fetch-cores.sh` downloads them from our `cores-3` release and checks them against [cores.sha256](../scripts/cores.sha256).
 
 | Core | Plays | Source | License |
 | --- | --- | --- | --- |
 | FCEUmm | NES | [libretro-fceumm at `fb919fb`](https://github.com/libretro/libretro-fceumm/tree/fb919fb6fa881aaa6279b765d480220579e5c606) | GPL-2.0 or later |
 | Gambatte | Game Boy, Game Boy Color | [gambatte-libretro at `b14881d`](https://github.com/libretro/gambatte-libretro/tree/b14881d382d251c75dcf465ccc9e0f1e1bb39ca9) | GPL-2.0 |
 | Snes9x 1.63 | SNES | [snes9x at `af870e0`](https://github.com/libretro/snes9x/tree/af870e0e46e02c64818d02db221040cc06d4aafc) | [Snes9x license](https://github.com/libretro/snes9x/blob/af870e0e46e02c64818d02db221040cc06d4aafc/LICENSE): free for non-commercial use only |
+| mGBA 0.11-dev | Game Boy Advance | [mgba at `0756cfb`](https://github.com/libretro/mgba/tree/0756cfb071bf1031b60777cfa02efa360a015c32) | MPL-2.0 |
 | PCSX ReARMed r26 | PlayStation | [pcsx_rearmed at `e18c574`](https://github.com/libretro/pcsx_rearmed/tree/e18c57469424764a191275868fa292da5899cb42) | GPL-2.0 |
 
 The files are unmodified builds from the [libretro buildbot](https://buildbot.libretro.com/nightly/android/latest/), renamed with a `lib` prefix so Android installs them. The commits above come from the version text inside each file. BitCaster loads them through [LibretroDroid 0.14.0](https://github.com/Swordfish90/LibretroDroid/tree/0.14.0), which is GPL-3.0.
@@ -35,6 +36,10 @@ These cores aren't in our release, so `scripts/fetch-cores.sh` doesn't download 
 4. Update `scripts/cores.sha256`, the address in `scripts/fetch-cores.sh` and the commits above together.
 
 Never change the files in an existing release. Older versions of BitCaster depend on them.
+
+## Game Boy Advance BIOS
+
+mGBA has a built-in replacement BIOS, so GBA games run without one. BitCaster doesn't come with a real BIOS and never downloads one.
 
 ## PlayStation BIOS
 

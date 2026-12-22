@@ -1,6 +1,6 @@
 # BitCaster
 
-An Android app that plays the user's own NES, Game Boy and Game Boy Color games, on an Android phone or tablet, or cast to a TV with the device as the controller. Kotlin with plain Android views. LibretroDroid runs the emulator cores.
+An Android app that plays the user's own NES, Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation games, on an Android phone or tablet, or cast to a TV with the device as the controller. Kotlin with plain Android views. LibretroDroid runs the emulator cores.
 
 People fork this to make it work on their own devices. Help them do that without breaking anyone else's.
 

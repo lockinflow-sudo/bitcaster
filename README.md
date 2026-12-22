@@ -6,7 +6,7 @@
 
 ![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
 
-BitCaster plays NES, Game Boy, Game Boy Color, SNES and PlayStation games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
+BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 
 > BitCaster is an early project. It runs on Android phones and tablets, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
@@ -40,6 +40,7 @@ Tap **+ Add** and choose a file:
 | NES | `.nes` |
 | Game Boy | `.gb` |
 | Game Boy Color | `.gbc` |
+| Game Boy Advance | `.gba` |
 | SNES | `.sfc`, `.smc` |
 | PlayStation | `.cue` with its `.bin` tracks (pick them together), `.bin`, `.chd`, `.pbp` |
 | Several games at once | `.zip` |
@@ -111,7 +112,7 @@ What we'd like to tackle next:
 
 ## License
 
-BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) and the FCEUmm, Gambatte, Snes9x and PCSX ReARMed emulator cores, which have [their own licenses](docs/cores.md).
+BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) and the FCEUmm, Gambatte, mGBA, Snes9x and PCSX ReARMed emulator cores, which have [their own licenses](docs/cores.md).
 
 **The Snes9x core, which plays SNES games, is free for non-commercial use only**, under the [Snes9x license](app/src/main/assets/licenses/snes9x.txt). Don't sell BitCaster, or anything that includes it, with that core inside. To use BitCaster commercially, build it without Snes9x.
 
