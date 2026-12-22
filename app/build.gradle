@@ -10,7 +10,11 @@ if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
 
 android {
     def linked = providers.gradleProperty('linkedPlay').isPresent()
-    if (linked) sourceSets.debug.manifest.srcFile 'src/linked/AndroidManifest.xml'
+    // -PlinkedPlay builds the Linked Play edition: Android 13 or newer, with network access walled off from games.
+    if (linked) {
+        sourceSets.debug.manifest.srcFile 'src/linked/AndroidManifest.xml'
+        sourceSets.release.manifest.srcFile 'src/linked/AndroidManifest.xml'
+    }
     namespace 'dev.projectx.arcade'
     compileSdk 36
     buildFeatures { buildConfig = true }
@@ -19,8 +23,8 @@ android {
         minSdk 29
         buildConfigField "boolean", "LINKED_PLAY", "false"
         targetSdk 36
-        versionCode 12
-        versionName '0.2.9'
+        versionCode 13
+        versionName '0.3.0'
         resourceConfigurations += ['en']
         manifestPlaceholders = [appLabel: 'BitCaster']
         // Phones are arm64. -Pemulator adds x86_64 for a laptop Android emulator, and -Parm32 adds 32-bit ARM for
@@ -47,6 +51,7 @@ android {
             manifestPlaceholders = [appLabel: 'BitCaster Dev']
         }
         release {
+            buildConfigField "boolean", "LINKED_PLAY", linked.toString()
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -63,7 +68,7 @@ android {
 }
 
 androidComponents {
-    beforeVariants(selector().withBuildType('debug')) { variant ->
+    beforeVariants(selector().all()) { variant ->
         if (providers.gradleProperty('linkedPlay').isPresent()) variant.minSdk = 33
     }
 }

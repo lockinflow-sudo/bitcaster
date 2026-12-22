@@ -83,12 +83,16 @@ data class PadLayout(
             /** The largest A/B pair (key size, gap) that fits [room] across, next to a d-pad of size [d]. */
             fun keys(room: Float, d: Float): Pair<Float, Float> {
                 val key = minOf(84 * s, (room - 2 * s) / 2, (d - 2 * s) / 2)
-                return key to minOf(14 * s, room - 2 * key, d - 2 * key).coerceAtLeast(0f)
+                return key to minOf(20 * s, room - 2 * key, d - 2 * key).coerceAtLeast(0f)
             }
-            /** Four keys that fit a square of [size]: north, east, south, west. */
+            /**
+             * Four keys that fit a square of [size]: north, east, south, west. Neighbours sit close enough that
+             * their rings (7dp around each key) just touch, so the keys are as large as the square allows and a
+             * thumb between two presses both.
+             */
             fun diamond(cx: Float, cy: Float, size: Float): List<Box> {
-                val key = minOf(62 * s, (size - 4 * s) / 3)
-                val off = key + 2 * s
+                val key = minOf(72 * s, (size - 20 * s) / 2.4142f)
+                val off = (key + 14 * s) / 1.4142f
                 return listOf(centered(cx, cy - off, key, key), centered(cx + off, cy, key, key),
                     centered(cx, cy + off, key, key), centered(cx - off, cy, key, key))
             }
@@ -148,7 +152,8 @@ data class PadLayout(
             // Outer margin keeps the key rings off the shell's rim; the middle gap keeps B off the d-pad ring.
             val d = minOf(176 * s, max(150 * s, (w - 56 * s) * .5f))
             val key = minOf(80 * s, max(64 * s, (w - 68 * s - d) / 2), (d - 2 * s) / 2)
-            val gap = minOf(12 * s, w - d - 2 * key - 1).coerceAtLeast(0f)
+            // A and B sit on a slope like the Game Boy's, which already spaces them apart.
+            val gap = minOf(4 * s, w - d - 2 * key - 1).coerceAtLeast(0f)
             // A four-button pad is only a fallback in portrait, e.g. in split screen.
             val bank = if (style.diamond) min(d, w - d - 8 * s).coerceAtLeast(1f) else 2 * key + gap
             val free = (w - d - bank).coerceAtLeast(0f)
@@ -164,7 +169,8 @@ data class PadLayout(
             val edge = max(11 * s, 8 - 5 * s)
             val frameW = safe.w - 2 * edge
             val screenW = frameW - 2 * 5 * s
-            val bezelY = maxOf(safe.y + 8 * s, top).coerceAtMost(y)
+            // Clear of the screws, even on a phone with square corners and no status bar inset.
+            val bezelY = maxOf(safe.y + 8 * s, top)
             val room = y + h - group - 14 * s - bezelY
             val screenH = min(screenW / aspect, room - head - foot).coerceAtLeast(1f)
             val bezel = Box(safe.x + edge, bezelY, frameW, screenH + head + foot)

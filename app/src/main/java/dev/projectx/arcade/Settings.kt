@@ -10,7 +10,9 @@ import androidx.lifecycle.LifecycleOwner
 import kotlin.math.roundToInt
 
 private enum class Page(val title: String) {
-    MENU("Settings"), MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour"), LICENSES("Licenses"), LICENSE("License")
+    MENU("Settings"), GAMEPLAY("Gameplay"), DISPLAY("Display"), CONTROLLER_MENU("Controllers"), HELP("Help and about"),
+    MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour"), LICENSES("Licenses"), LICENSE("License"),
+    CONTROLLERS("Saved controllers"), FORGET("Forget")
 }
 
 /**
@@ -23,6 +25,8 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
     val sheet = Sheet(this, Page.MENU.title)
     var page = Page.MENU
     var license = License.BITCASTER
+    val saved = SavedControllers(this)
+    var forgetting: SavedControllers.Entry? = null
     fun stack() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val tiltPage = stack()
     val activeGroup = stack()
@@ -417,28 +421,23 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             "  ·  Buttons ${on(feedback.options.buttons)}"
     }
 
+    fun savedSummary() = saved.all().size.let { if (it == 0) "None saved" else "$it saved" }
+
+    // Four groups, so the first page stays short. Each opens a page of its own.
     fun showMenu() {
-        sheet.addEntry(entry(Page.MOTION.title, motionSummary()) { open(Page.MOTION) })
-        sheet.addEntry(entry(Page.VIBRATION.title, vibrationSummary(), feedback.available) { open(Page.VIBRATION) })
-        sheet.addEntry(entry(Page.SKIN.title, Skins.summary) { open(Page.SKIN) })
-        val rotation = stack().apply {
-            setPadding(dp(16), dp(4), dp(12), dp(10))
-            background = round(panel, 14)
-        }
+        sheet.addEntry(entry(Page.GAMEPLAY.title, listOf(Page.MOTION.title, Page.VIBRATION.title).joinToString("  ·  ")) {
+            open(Page.GAMEPLAY)
+        })
         val canRotate = AutoRotate.available(this)
-        toggle(rotation, "Auto-rotate", AutoRotate.enabled(this) && canRotate, canRotate) { AutoRotate.enable(this, it) }
-        rotation.addView(label(if (canRotate) "Turns BitCaster with your device, even if Android’s auto-rotate is off."
-            else "Auto-rotate needs an accelerometer.", 14f, muted))
-        sheet.addEntry(rotation)
-        if (controller != null) sheet.addEntry(entry("Use as controller", "Join a game on another phone via Bluetooth") {
-            sheet.dismiss()
-            controller()
+        sheet.addEntry(entry(Page.DISPLAY.title,
+            "${Skins.summary}  ·  Auto-rotate ${on(AutoRotate.enabled(this) && canRotate)}") { open(Page.DISPLAY) })
+        sheet.addEntry(entry(Page.CONTROLLER_MENU.title,
+            if (controller != null) "${savedSummary()}  ·  Use this device as a gamepad" else savedSummary()) {
+            // In a game, the only controller setting is the saved list.
+            open(if (controller != null) Page.CONTROLLER_MENU else Page.CONTROLLERS)
         })
-        if (help != null) sheet.addEntry(entry("How to play", "Controls, casting and saves") {
-            sheet.dismiss()
-            help()
-        })
-        sheet.addEntry(entry(Page.LICENSES.title, "BitCaster and what it’s built from") { open(Page.LICENSES) })
+        sheet.addEntry(entry(Page.HELP.title,
+            if (help != null) "Help  ·  Licenses" else Page.LICENSES.title) { open(Page.HELP) })
         sheet.option("Done", mint) {}
         sheet.control(label(versionLine(), 13f, muted).apply {
             gravity = Gravity.CENTER
@@ -452,6 +451,71 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             setPadding(dp(10), dp(4), dp(10), dp(8))
         })
         for (each in License.entries) sheet.addEntry(entry(each.title, each.about) { license = each; open(Page.LICENSE) })
+    }
+
+    fun showGameplay() {
+        sheet.addEntry(entry(Page.MOTION.title, motionSummary()) { open(Page.MOTION) })
+        sheet.addEntry(entry(Page.VIBRATION.title, vibrationSummary(), feedback.available) { open(Page.VIBRATION) })
+    }
+
+    fun showDisplay() {
+        sheet.addEntry(entry(Page.SKIN.title, Skins.summary) { open(Page.SKIN) })
+        val rotation = stack().apply {
+            setPadding(dp(16), dp(4), dp(12), dp(10))
+            background = round(panel, 14)
+        }
+        val canRotate = AutoRotate.available(this)
+        toggle(rotation, "Auto-rotate", AutoRotate.enabled(this) && canRotate, canRotate) { AutoRotate.enable(this, it) }
+        rotation.addView(label(if (canRotate) "Turns BitCaster with your device, even if Android’s auto-rotate is off."
+            else "Auto-rotate needs an accelerometer.", 14f, muted))
+        sheet.addEntry(rotation)
+    }
+
+    fun showControllerMenu() {
+        sheet.addEntry(entry(Page.CONTROLLERS.title, savedSummary()) { open(Page.CONTROLLERS) })
+        if (controller != null) sheet.addEntry(entry("Use this device as a gamepad", "Join a game on another phone via Bluetooth") {
+            sheet.dismiss()
+            controller()
+        })
+    }
+
+    fun showHelp() {
+        if (help != null) sheet.addEntry(entry("Help", "Games, controllers and casting") {
+            sheet.dismiss()
+            help()
+        })
+        sheet.addEntry(entry(Page.LICENSES.title, "BitCaster and what it’s built from") { open(Page.LICENSES) })
+    }
+
+    fun showControllers() {
+        val all = saved.all()
+        sheet.control(label(if (all.isEmpty()) "Controllers you use in a game appear here, so you can choose them again later."
+            else "Kept on ${thisDevice.lowercase()} only. Tap one to forget it.", 14f, muted).apply {
+            setPadding(dp(10), dp(4), dp(10), dp(8))
+        })
+        for (each in all) sheet.item(each.name, lastUsed(each.used), each.kind.icon, "Forget") {
+            forgetting = each
+            open(Page.FORGET)
+        }
+    }
+
+    fun showForget() {
+        val entry = forgetting ?: return
+        sheet.page("Forget ${entry.name}?")
+        sheet.control(label("BitCaster stops listing it. It stays paired with ${thisDevice.lowercase()}, so it still works if you turn it on.", 14f, muted).apply {
+            setPadding(dp(10), dp(4), dp(10), dp(8))
+        })
+        fun forget() {
+            saved.forget(entry.descriptor)
+            toast("Forgot ${entry.name}")
+            open(Page.CONTROLLERS)
+        }
+        sheet.option("Forget", danger, close = false) { forget() }
+        if (entry.kind == Kind.GAMEPAD) sheet.item("Forget and unpair", "Opens Android’s Bluetooth settings", color = danger) {
+            forget()
+            runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                .onFailure { toast("Bluetooth settings unavailable.") }
+        }
     }
 
     fun showLicense() {
@@ -615,13 +679,22 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         sheet.back = when (next) {
             Page.MENU -> null
             Page.TILT, Page.ACTIVE -> { -> open(Page.MOTION) }
+            Page.MOTION, Page.VIBRATION -> { -> open(Page.GAMEPLAY) }
+            Page.SKIN -> { -> open(Page.DISPLAY) }
+            Page.CONTROLLERS -> { -> open(if (controller != null) Page.CONTROLLER_MENU else Page.MENU) }
+            Page.LICENSES -> { -> open(Page.HELP) }
             Page.LICENSE -> { -> open(Page.LICENSES) }
+            Page.FORGET -> { -> open(Page.CONTROLLERS) }
             else -> { -> open(Page.MENU) }
         }
         // License texts are long, so Back goes above them.
         if (next == Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }
         when (next) {
             Page.MENU -> showMenu()
+            Page.GAMEPLAY -> showGameplay()
+            Page.DISPLAY -> showDisplay()
+            Page.CONTROLLER_MENU -> showControllerMenu()
+            Page.HELP -> showHelp()
             Page.MOTION -> showMotion()
             Page.TILT -> sheet.control(tiltPage)
             Page.ACTIVE -> sheet.control(activeGroup)
@@ -629,6 +702,8 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             Page.SKIN -> showSkin()
             Page.LICENSES -> showLicenses()
             Page.LICENSE -> showLicense()
+            Page.CONTROLLERS -> showControllers()
+            Page.FORGET -> showForget()
         }
         if (next != Page.MENU && next != Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }
         if (next != Page.VIBRATION) feedback.stop()

@@ -13,7 +13,7 @@ The files are unmodified builds from the [libretro buildbot](https://buildbot.li
 
 ## Snes9x is non-commercial
 
-Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Licenses**.
+Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Help and about → Licenses**.
 
 The texts are in [assets/licenses](../app/src/main/assets/licenses) and the list is in `Licenses.kt`. When you add or update a core or library, update both.
 

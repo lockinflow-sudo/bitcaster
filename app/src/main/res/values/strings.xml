@@ -4,6 +4,6 @@
     <string name="pad_title">BLUETOOTH GAMEPAD</string>
     <string name="pad_starting">Starting Bluetooth…</string>
     <string name="pad_connecting">Connecting…</string>
-    <string name="pad_connected">CONNECTED\n%1$s\n\nCheck Multiplayer on the host for your player number.</string>
+    <string name="pad_connected">CONNECTED\n%1$s\n\nCheck Controllers on the host for your player number.</string>
     <string name="pad_playing">%1$s\nConnected to %2$s</string>
 </resources>

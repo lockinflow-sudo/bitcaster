@@ -4,6 +4,7 @@ import android.hardware.input.InputManager
 import android.view.InputDevice
 import android.view.KeyEvent.*
 import android.view.MotionEvent
+import java.util.regex.Pattern
 import kotlin.math.max
 
 internal fun InputManager.gamepads() = inputDeviceIds.asList().mapNotNull { id ->
@@ -35,3 +36,10 @@ internal fun MotionEvent.direction(hat: Int, stick: Int): Int {
         else -> 0
     }
 }
+
+/** Names that controllers use. Anything else is one tap away under Show all Bluetooth devices. */
+internal val CONTROLLER_NAMES: Pattern = Pattern.compile(
+    "controller|gamepad|game ?pad|joy-?con|joystick|\\bpad\\b|8bitdo|xbox|dualshock|dualsense|" +
+        "\\bps[345]\\b|playstation|gamesir|ipega|moga|backbone|nimbus|stratus|kishi|flydigi|shanwan|" +
+        "powera|\\bhori\\b|nacon|betop|abxylute",
+    Pattern.CASE_INSENSITIVE)

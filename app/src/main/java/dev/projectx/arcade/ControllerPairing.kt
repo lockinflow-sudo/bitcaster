@@ -6,6 +6,7 @@ import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.companion.*
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build.VERSION.SDK_INT
+import android.os.ParcelUuid
 import android.os.Parcelable
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -32,21 +34,30 @@ internal class ControllerPairing(
     private val manager get() = owner.getSystemService(CompanionDeviceManager::class.java)
     private val adapter get() = owner.getSystemService(BluetoothManager::class.java)?.adapter
     private var pending = false
+    // Android's picker can't filter by device type. Show likely controllers unless asked for everything.
+    private var everything = false
+    // Some Android versions end the search without calling back. Count searches to ignore late answers.
+    private var search = 0
 
     private val permission = owner.registerForActivityResult(RequestPermission()) { granted ->
         pending = false
-        if (granted) start() else fallback("Nearby devices access is needed to pair here. Already connected controllers still work.")
+        if (granted) start(everything) else fallback("Nearby devices access is needed to pair here. Already connected controllers still work.")
     }
     private val enable = owner.registerForActivityResult(StartActivityForResult()) {
         pending = false
-        if (it.resultCode == Activity.RESULT_OK) start()
+        if (it.resultCode == Activity.RESULT_OK) start(everything)
     }
     private val chooser = owner.registerForActivityResult(StartIntentSenderForResult()) { result ->
         pending = false
         when (result.resultCode) {
             Activity.RESULT_OK -> result.data?.let { bond(it) }
-            Activity.RESULT_CANCELED, CompanionDeviceManager.RESULT_USER_REJECTED -> Unit
-            else -> fallback(if (hostFound != null) "Tap Add a phone on the other phone and try again." else "No controller found. Check pairing mode and try again.")
+            Activity.RESULT_CANCELED, CompanionDeviceManager.RESULT_USER_REJECTED ->
+                if (hostFound == null && !everything) missing("Didn’t see your controller?")
+            else -> when {
+                hostFound != null -> fallback("Tap Use another phone on the other phone and try again.")
+                !everything -> missing("No controller found.")
+                else -> fallback("Couldn’t find a controller. Check pairing mode and try again.")
+            }
         }
     }
 
@@ -54,12 +65,13 @@ internal class ControllerPairing(
         owner.checkSelfPermission(BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission") // Checked by allowed() before every Bluetooth operation.
-    fun start() {
+    fun start(all: Boolean = false) {
         if (!open()) return
         if (pending) {
             owner.toast("Pairing is already in progress.")
             return
         }
+        everything = all
         val radio = adapter
         val service = manager
         if (radio == null || service == null ||
@@ -75,23 +87,45 @@ internal class ControllerPairing(
                 !owner.getSystemService(LocationManager::class.java).isLocationEnabled ->
                     fallback("Android’s device picker needs Location turned on. BitCaster doesn’t request your location.")
                 else -> {
+                    val filtered = hostFound == null && !all
                     val request = AssociationRequest.Builder()
-                        .addDeviceFilter(BluetoothDeviceFilter.Builder().build())
+                        .addDeviceFilter(BluetoothDeviceFilter.Builder()
+                            .apply { if (filtered) setNamePattern(CONTROLLER_NAMES) }.build())
                         // Phone controllers use the Classic HID profile. Avoid unrelated BLE results.
-                        .apply { if (hostFound == null) addDeviceFilter(BluetoothLeDeviceFilter.Builder().build()) }
+                        .apply {
+                            if (hostFound == null) addDeviceFilter(BluetoothLeDeviceFilter.Builder().apply {
+                                // Bluetooth LE controllers advertise the HID service while pairing.
+                                if (filtered) setScanFilter(ScanFilter.Builder().setServiceUuid(HID_SERVICE).build())
+                            }.build())
+                        }
                         .setSingleDevice(false)
                         .build()
+                    val attempt = ++search
+                    var launched = false
+                    owner.lifecycleScope.launch {
+                        delay(SEARCH_MS)
+                        if (attempt != search || launched || !pending) return@launch
+                        search++
+                        if (hostFound == null && !all) missing("No controller found.")
+                        else fallback(if (hostFound != null) "Couldn’t find the other phone. Check that it’s visible and try again."
+                            else "Couldn’t find a controller. Check pairing mode and try again.")
+                    }
                     service.associate(request, object : CompanionDeviceManager.Callback() {
                         // Once launched, the activity result also reports cancellation and errors.
-                        private var launched = false
                         override fun onDeviceFound(sender: IntentSender) {
+                            if (attempt != search) return
                             if (!open()) { pending = false; return }
                             runCatching { chooser.launch(IntentSenderRequest.Builder(sender).build()) }
                                 .onSuccess { launched = true }
                                 .onFailure { fallback("Couldn’t open Android’s controller picker.") }
                         }
                         override fun onFailure(error: CharSequence?) {
-                            if (!launched) fallback("Couldn’t find a controller. Check pairing mode and try again.")
+                            if (attempt != search) return
+                            search++
+                            if (!launched) {
+                                if (hostFound == null && !all) missing("No controller found.")
+                                else fallback("Couldn’t find a controller. Check pairing mode and try again.")
+                            }
                         }
                     }, null)
                 }
@@ -124,7 +158,7 @@ internal class ControllerPairing(
                     return@launch
                 }
                 if (device.bondState == BluetoothDevice.BOND_BONDED) {
-                    hostFound?.invoke(device) ?: owner.toast("Already paired. Wake the controller, then tap a player to assign it.")
+                    hostFound?.invoke(device) ?: owner.toast("Already paired. Turn on the controller to connect it.")
                     return@launch
                 }
                 if (device.bondState == BluetoothDevice.BOND_BONDING || device.createBond()) {
@@ -134,7 +168,7 @@ internal class ControllerPairing(
                         if (!allowed()) return@launch
                         when (device.bondState) {
                             BluetoothDevice.BOND_BONDED -> {
-                                hostFound?.invoke(device) ?: owner.toast("Paired. Once connected, tap a player and press a controller button.")
+                                hostFound?.invoke(device) ?: owner.toast("Paired. If it doesn’t connect, turn the controller off and on.")
                                 return@launch
                             }
                             BluetoothDevice.BOND_NONE -> if (attempt >= 3) break
@@ -155,6 +189,17 @@ internal class ControllerPairing(
         }
     }
 
+    private fun missing(title: String) {
+        pending = false
+        if (!open() || owner.isFinishing || owner.isDestroyed) return
+        Sheet(owner, title, "Check that it’s in pairing mode. Some controllers use a name BitCaster doesn’t recognize.").apply {
+            option("Try again", mint) { start() }
+            option("Show all Bluetooth devices") { start(all = true) }
+            option("Cancel") {}
+            show()
+        }
+    }
+
     private fun fallback(reason: String) {
         pending = false
         if (!open() || owner.isFinishing || owner.isDestroyed) return
@@ -168,3 +213,6 @@ internal class ControllerPairing(
         }
     }
 }
+
+private const val SEARCH_MS = 30_000L
+private val HID_SERVICE = ParcelUuid.fromString("00001812-0000-1000-8000-00805f9b34fb")

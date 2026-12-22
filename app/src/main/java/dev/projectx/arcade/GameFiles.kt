@@ -15,7 +15,7 @@ enum class Console(
     val disc: Boolean = false,
 ) {
     // The enum names are part of save filenames. Never rename one.
-    NES("NES", "libfceumm_libretro_android.so", setOf("nes", "fds", "unf", "unif"), 4f / 3, 0f),
+    NES("NES", "libfceumm_libretro_android.so", setOf("nes", "fds", "unf", "unif"), 4f / 3, .32f),
     GAME_BOY("Game Boy", "libgambatte_libretro_android.so", setOf("gb", "gbc", "dmg"), 10f / 9, .32f),
     SNES("SNES", "libsnes9x_libretro_android.so", setOf("sfc", "smc"), 4f / 3, 0f, PadStyle.SNES),
     // A .cue sheet is the game and its .bin tracks sit beside it. A lone .bin plays games with one track.

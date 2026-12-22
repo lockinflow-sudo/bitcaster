@@ -19,11 +19,11 @@ BitCaster plays NES, Game Boy, Game Boy Color, SNES and PlayStation games. You c
 
 ## Install
 
-1. On your Android device, [download BitCaster 0.2.9](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.2.9/BitCaster-0.2.9.apk).
+1. On your Android device, [download BitCaster 0.3.0](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.0/BitCaster-0.3.0.apk).
 2. Open it and allow installs from your browser if Android asks.
 3. Open BitCaster and add a game.
 
-**SNES, PlayStation and multiplayer are newer than 0.2.9.** Until the next release, [build BitCaster yourself](#build-it-yourself) to use them.
+To show the game on a second phone with [Linked Play](docs/playing.md#linked-play-preview), get [BitCaster 0.3.0 with Linked Play](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.0/BitCaster-0.3.0-linked-play.apk) instead. It needs Android 13 or newer, and it asks for network access to send the picture over your Wi-Fi.
 
 You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).
 
@@ -115,4 +115,4 @@ BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://
 
 **The Snes9x core, which plays SNES games, is free for non-commercial use only**, under the [Snes9x license](app/src/main/assets/licenses/snes9x.txt). Don't sell BitCaster, or anything that includes it, with that core inside. To use BitCaster commercially, build it without Snes9x.
 
-The app shows every license in **Settings → Licenses**. BitCaster isn't affiliated with Nintendo or Sony.
+The app shows every license in **Settings → Help and about → Licenses**. BitCaster isn't affiliated with Nintendo or Sony.
