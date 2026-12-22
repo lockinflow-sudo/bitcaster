@@ -21,6 +21,7 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +38,9 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
     private val feedback by lazy { Feedback(this) }
     private var style = PadStyle.TWO
     private var player: Player? = null
+    /** What the host's TV shows, while it casts. */
+    private var cast: PlayerLink.Cast? = null
+    private var monitor: LinkMonitor? = null
     private val picture by lazy { ImageView(this).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
         setBackgroundColor(Color.BLACK)
@@ -113,7 +117,28 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         val console = Console.entries.first { it.style == style }
         pad = GamepadView(this, display, Player.P2, this, console, false, feedback, remote = true)
         pad.showPlayer(player)
+        pad.monitor = monitor
         setContentView(pad)
+    }
+
+    private fun showCast(next: PlayerLink.Cast?) {
+        if (next == cast) return
+        cast = next
+        showMonitor()
+    }
+
+    /** While the host casts, show the same link monitor as its screen, in this player's colour. */
+    private fun showMonitor() {
+        monitor?.let { display.removeView(it) }
+        val seat = player
+        val now = cast
+        monitor = if (seat == null || now == null) null else LinkMonitor(this, seat, now.title, now.tv, now.start).also {
+            it.running = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            // Under the Linked Play picture.
+            display.addView(it, 1, FrameLayout.LayoutParams(-1, -1))
+        }
+        status.visibility = if (monitor == null) View.VISIBLE else View.INVISIBLE
+        pad.monitor = monitor
     }
 
     /** The host says which buttons its game uses. Four-button pads are landscape only, as on the host. */
@@ -143,7 +168,7 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         visibilitySeconds = null
         returningFromPicker = false
         status.setText(R.string.pad_title)
-        show("Use as controller", message) {
+        show("Use this device as a gamepad", message) {
             val recent = recentHosts()
             for (host in recent) {
                 val name = runCatching { host.name }.getOrNull() ?: continue
@@ -188,7 +213,7 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
             seconds == null -> options()
             seconds == 0 -> options("Visibility canceled. You can still use Find host phone.")
             else -> {
-                options("On the host, tap Pair controller and look for ${deviceName()} within $seconds seconds. If it’s missing, use Add a phone there, then Find host phone here.")
+                options("On the host, tap Controllers, an empty player, Pair a new controller, then Show all Bluetooth devices. Look for ${deviceName()} within $seconds seconds.")
                 val waiting = sheet
                 lifecycleScope.launch {
                     delay(seconds * 1000L)
@@ -202,7 +227,7 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
 
     private fun deviceName() = runCatching { radio?.name }.getOrNull() ?: "this phone"
 
-    private fun options(message: String = "On the phone running the game, open Pause → Multiplayer → Add a phone. Then tap Find host phone here.") {
+    private fun options(message: String = "On the phone running the game, open Pause → Controllers, tap an empty player, then Use another phone. Then tap Find host phone here.") {
         if (link == null) return
         status.text = deviceName()
         show("Connect to a game", message) {
@@ -250,12 +275,15 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
                 status.text = getString(R.string.pad_connected, name)
                 playerLink?.cancel()
                 playerLink = lifecycleScope.launch {
-                    PlayerLink.watch(device, ::invitation, ::padStyle) { player ->
+                    PlayerLink.watch(device, ::invitation, ::padStyle, ::showCast, {
+                        setup("The other phone removed this controller from its game.")
+                    }) { player ->
                         this@ControllerActivity.player = player
                         pad.showPlayer(player)
                         status.setTextColor(player?.ink ?: mint)
                         status.text = if (player == null) getString(R.string.pad_connected, name)
                             else getString(R.string.pad_playing, player.name, name)
+                        showMonitor()
                     }
                 }
             }
@@ -327,12 +355,14 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         if (returningFromPicker && link == null) startPad()
         else if (selectedHost != null && link?.registered == true) ready()
         returningFromPicker = false
+        monitor?.running = true
         WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onPause() {
         pad.release()
         link?.neutral()
+        monitor?.running = false
         super.onPause()
     }
 
@@ -342,6 +372,8 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         playerLink?.cancel()
         playerLink = null
         player = null
+        cast = null
+        showMonitor()
         pad.showPlayer(null)
         status.setTextColor(mint)
         link?.close()

@@ -25,6 +25,11 @@ internal class LinkMonitor(
         set(value) { field = value; invalidate() }
     private val tick = Runnable { invalidate() }
 
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
+        super.onDetachedFromWindow()
+    }
+
     fun input() {
         blips[index] = elapsedRealtime()
         index = (index + 1) % blips.size
@@ -44,8 +49,8 @@ internal class LinkMonitor(
             label("TV LINK", w / 2 - 10, h * .11f, 7f, pc, true)
             repeat(4) { box(w / 2 + 12 + it * 3.7f, h * .11f + 1 - it * 2, 2f, 3f + it * 2, 0f, pc) }
             label(player.name, w / 2, h * .32f, 26f, pc, true)
-            label(title, w / 2, h * .74f, 7.5f, 0xffeffbff, true, w - 10)
-            label(tv, w / 2, h * .835f, 6f, 0xffb5c6dc, true, w - 10)
+            fit(title, w / 2, h * .745f, 7.5f, 5.8f, 0xffeffbff, true, w - 10)
+            fit(tv, w / 2, h * .85f, 6f, 5f, 0xffb5c6dc, true, w - 10)
             for (i in 0..(h / 2).toInt()) line(0f, i * 2f, w, i * 2f, 0x2211051c, .4f)
         }
     }

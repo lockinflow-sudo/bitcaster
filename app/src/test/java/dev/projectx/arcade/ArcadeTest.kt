@@ -2,6 +2,7 @@ package dev.projectx.arcade
 
 import android.content.pm.ActivityInfo
 import java.io.File
+import kotlin.math.hypot
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -37,8 +38,18 @@ class ArcadeTest {
         for (safe in listOf(Box(0f, 0f, 390f, 850f), Box(0f, 0f, 850f, 390f))) {
             val nes = PadLayout.fit(safe, Console.NES.aspect, buttonRise = Console.NES.buttonRise)
             val gb = PadLayout.fit(safe, Console.GAME_BOY.aspect, buttonRise = Console.GAME_BOY.buttonRise)
-            assertEquals(nes.a.cy, nes.b.cy, .01f)
+            // Both slope like the Game Boy: A high on the right, B low on the left.
+            assertTrue(nes.a.cy < nes.b.cy && nes.a.cx > nes.b.cx)
             assertTrue(gb.a.cy < gb.b.cy)
+        }
+    }
+
+    @Test fun portraitScreenClearsTheScrewsWithSquareCornersAndNoInset() {
+        // A OnePlus 8T with hidden bars: no top inset and corners Android reports as square.
+        val top = Shell.clear(0f)
+        for (aspect in listOf(4f / 3, 10f / 9)) {
+            val l = checkBounds(Box(0f, 0f, 360f, 800f), aspect, top = top)
+            assertTrue(l.bezel.y >= top - .01f)
         }
     }
 
@@ -176,8 +187,9 @@ class ArcadeTest {
         safe: Box, aspect: Float = 4f / 3, top: Float = 0f, window: Box? = null, style: PadStyle = PadStyle.TWO,
     ): PadLayout {
         val layout = PadLayout.fit(safe, aspect, top, window,
-            if (aspect == Console.GAME_BOY.aspect) Console.GAME_BOY.buttonRise else 0f, style)
+            if (style == PadStyle.TWO) Console.NES.buttonRise else 0f, style)
         val targets = layout.controls + layout.screen
+        val faces = if (style.diamond) listOfNotNull(layout.a, layout.b, layout.x, layout.y) else emptyList()
         for ((index, a) in targets.withIndex()) {
             // Touch targets keep 16dp from the edges. The screen may come within 8dp.
             val m = if (a === layout.screen) 7.99f else 15.99f
@@ -187,6 +199,11 @@ class ArcadeTest {
                 (if (tall) a.y >= window!!.y + 14 && a.bottom <= window.bottom - 14
                     else a.y >= safe.y + m && a.bottom <= safe.bottom - m))
             for (b in targets.drop(index + 1)) {
+                // The four face keys are round: their circles and rings may not overlap, their boxes may.
+                if (a in faces && b in faces) {
+                    assertTrue("$safe $a and $b", hypot(a.cx - b.cx, a.cy - b.cy) >= a.w - .01f)
+                    continue
+                }
                 assertTrue("$safe $a and $b", a.right <= b.x || b.right <= a.x || a.bottom <= b.y || b.bottom <= a.y)
             }
         }

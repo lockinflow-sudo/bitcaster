@@ -41,6 +41,13 @@ internal class GamepadView(
 
     private var guests = emptyList<Player>()
 
+    /** The link monitor on this screen: the display itself on the host, or one a guest shows while the host casts. */
+    var monitor: LinkMonitor? = display as? LinkMonitor
+        set(value) {
+            field = value
+            reskin()
+        }
+
     fun showGuests(seats: List<String?>) {
         val badges = guestBadges(seats)
         if (badges == guests) return
@@ -89,7 +96,7 @@ internal class GamepadView(
     }
     private val playerKey = openPlayers?.let { open ->
         View(context).apply {
-            contentDescription = "Multiplayer"
+            contentDescription = "Controllers"
             setOnClickListener { open() }
         }
     }
@@ -185,7 +192,7 @@ internal class GamepadView(
         with(Circuit(canvas)) {
             board(width / density, height / density, l, corner)
             bezel(l, player, casting, remote, assigned, guests)
-            (display as? LinkMonitor)?.paintPanel(this, l.screen)
+            monitor?.paintPanel(this, l.screen)
             for (side in 0..1) {
                 val sign = if (side == 0) 1 else -1
                 val key = if (side == 0) l.pad else l.b
@@ -217,7 +224,7 @@ internal class GamepadView(
 
     private fun blip(right: Boolean) {
         lights[if (right) 1 else 0] = elapsedRealtime()
-        (display as? LinkMonitor)?.input()
+        monitor?.input()
         invalidate()
     }
 
@@ -321,6 +328,7 @@ internal class GamepadView(
 
     private fun hit(x: Float, y: Float): Int = with(geometry) {
         val shoulder = shoulders.indexOfFirst { it.contains(x, y) }
+        if (style.diamond && shoulder < 0) diamondHit(x, y).let { if (it != 0) return it }
         when {
             // The bridge between the round keys is the A+B chord.
             !style.diamond && hypot(x - (a.cx + b.cx) / 2, y - (a.cy + b.cy) / 2) < a.w * .19f -> 3
@@ -333,6 +341,26 @@ internal class GamepadView(
             start.contains(x, y) -> 8
             else -> 0
         }
+    }
+
+    /** The four face keys are round and packed close. The gap between two neighbours presses both. */
+    private fun diamondHit(x: Float, y: Float): Int = with(geometry) {
+        val north = this.x ?: return 0
+        val west = this.y ?: return 0
+        val keys = listOf(north, a, b, west)
+        for (i in 0..3) {
+            val one = keys[i]
+            val two = keys[(i + 1) % 4]
+            if (hypot(x - (one.cx + two.cx) / 2, y - (one.cy + two.cy) / 2) < one.w * .22f)
+                return FACE_BITS[i] or FACE_BITS[(i + 1) % 4]
+        }
+        var nearest = -1
+        var best = Float.MAX_VALUE
+        for (i in 0..3) {
+            val distance = hypot(x - keys[i].cx, y - keys[i].cy)
+            if (distance < best) { best = distance; nearest = i }
+        }
+        return if (nearest >= 0 && best < keys[nearest].w * .6f) FACE_BITS[nearest] else 0
     }
 
     fun release() {
@@ -391,3 +419,6 @@ internal class GamepadView(
         blip(right)
     }
 }
+
+/** Button bits of the face keys north, east, south and west, as in [GamepadView]'s hit test. */
+private val FACE_BITS = intArrayOf(1 shl 4, 1, 2, 1 shl 5)

@@ -62,6 +62,26 @@ internal class Circuit(private var canvas: Canvas? = null) {
             value.take(text.breakText(value, true, (limit - text.measureText("…")).coerceAtLeast(0f), null)) + "…" else value
         c.drawText(shown, x, y - (text.ascent() + text.descent()) / 2, text)
     }
+    /**
+     * Fits [value] across [limit]: shrinks it down to [smallest], then breaks it over two lines centred on [y].
+     * Only a title too long for two lines at [smallest] is shortened.
+     */
+    fun fit(value: String, x: Float, y: Float, size: Float, smallest: Float, color: Long, fixed: Boolean, limit: Float) {
+        text.typeface = if (fixed) mono else Typeface.DEFAULT_BOLD
+        text.textSize = size
+        val width = text.measureText(value)
+        if (width <= limit) return label(value, x, y, size, color, fixed)
+        val shrunk = size * limit / width * .98f
+        if (shrunk >= smallest) return label(value, x, y, shrunk, color, fixed)
+        text.textSize = smallest
+        val fits = text.breakText(value, true, limit, null)
+        if (fits >= value.length) return label(value, x, y, smallest, color, fixed)
+        val space = value.lastIndexOf(' ', fits)
+        val end = if (space > 0) space else fits
+        val gap = smallest * .62f
+        label(value.substring(0, end).trimEnd(), x, y - gap, smallest, color, fixed, limit)
+        label(value.substring(end).trimStart(), x, y + gap, smallest, color, fixed, limit)
+    }
     fun fade(y: Float, h: Float, vararg colors: Long) =
         LinearGradient(0f, y, 0f, y + h, colors.ints(), null, Shader.TileMode.CLAMP)
     fun radial(x: Float, y: Float, r: Float, vararg colors: Long) =

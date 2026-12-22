@@ -19,15 +19,36 @@ internal class PlayerInputs(
     private val states = Array(capacity) { State() }
     private val pads = arrayOfNulls<Pad>(capacity)
     private val remembered = arrayOfNulls<String>(capacity)
+    private val names = arrayOfNulls<String>(capacity)
+    // Removed from the game by the player. Never seated automatically until chosen again.
+    private val benched = mutableSetOf<String>()
+    // Kept by the player for a device that's turned off. Other devices never fill them automatically.
+    private val held = BooleanArray(capacity)
     val ports get() = pads.indices
     fun pad(port: Int) = pads[port]
     fun port(id: Int) = pads.indexOfFirst { it?.id == id }
 
-    fun remember(port: Int, descriptor: String?) { remembered[port] = descriptor }
+    fun remember(port: Int, descriptor: String?, name: String? = null) {
+        remembered[port] = descriptor
+        names[port] = name
+        held[port] = false
+    }
     fun descriptor(port: Int) = remembered[port]
+    /** The seat's device, connected or not. A seat can wait for a device that's turned off. */
+    fun name(port: Int) = pads[port]?.name ?: names[port]?.takeIf { remembered[port] != null }
+    fun waiting(port: Int) = pads[port] == null && remembered[port] != null
+    fun benched() = benched.toList()
+    fun bench(descriptors: Collection<String>) { benched += descriptors }
+    fun isBenched(descriptor: String) = descriptor in benched
 
-    /** Keep live IDs stable. Match reconnects before filling empty seats with new devices. */
-    fun update(devices: List<Pad>, guestPorts: IntRange = IntRange.EMPTY) {
+    /**
+     * Keep live IDs stable. Match reconnects before filling empty seats with new devices. A new
+     * device takes [expected] if set, and reports that by returning true. [guest] devices fill
+     * [guestPorts] first.
+     */
+    fun update(devices: List<Pad>, guestPorts: IntRange = IntRange.EMPTY, expected: Int? = null,
+        guest: (Pad) -> Boolean = { true }): Boolean {
+        var placed = false
         for (p in ports) {
             val old = pads[p] ?: continue
             val live = devices.find { it.id == old.id && it.descriptor == old.descriptor }
@@ -40,14 +61,45 @@ internal class PlayerInputs(
             if (p != null) assign(p, device)
         }
         for (device in devices) {
-            if (port(device.id) >= 0) continue
-            // In Multiplayer, leave P1 to the touchscreen until guest seats are full.
-            val p = guestPorts.firstOrNull { pads[it] == null && remembered[it] == null }
-                ?: guestPorts.firstOrNull { pads[it] == null }
+            if (port(device.id) >= 0 || device.descriptor in benched) continue
+            if (expected != null && expected in ports && !placed) {
+                place(expected, device)
+                placed = true
+                continue
+            }
+            // Leave P1 to the touchscreen for guests until their seats are full.
+            val seats = if (guest(device)) guestPorts else IntRange.EMPTY
+            val p = seats.firstOrNull { pads[it] == null && remembered[it] == null }
+                ?: seats.firstOrNull { pads[it] == null && !held[it] }
                 ?: ports.firstOrNull { pads[it] == null && remembered[it] == null }
-                ?: ports.firstOrNull { pads[it] == null } ?: break
+                ?: ports.firstOrNull { pads[it] == null && !held[it] } ?: break
             assign(p, device)
         }
+        return placed
+    }
+
+    /** Puts [device] in [p]. A device it pushes out waits, unseated, until it's chosen again. */
+    fun place(p: Int, device: Pad) {
+        val displaced = pads[p]
+        assign(p, device)
+        if (displaced != null && port(displaced.id) < 0) benched += displaced.descriptor
+    }
+
+    /** Holds [p] for a device that isn't connected yet. It takes the seat when it connects. */
+    fun hold(p: Int, descriptor: String, name: String) {
+        for (other in ports) if (other != p && remembered[other] == descriptor && pads[other] == null) remember(other, null)
+        remove(p)
+        benched -= descriptor
+        remember(p, descriptor, name)
+        held[p] = true
+    }
+
+    /** Empties [p]. Its device stays connected but out of the game. */
+    fun remove(p: Int) {
+        (pads[p]?.descriptor ?: remembered[p])?.let { benched += it }
+        release(p)
+        pads[p] = null
+        remember(p, null)
     }
 
     fun assign(p: Int, device: Pad) {
@@ -59,9 +111,14 @@ internal class PlayerInputs(
             release(old)
             pads[old] = pads[p]
             remembered[old] = pads[old]?.descriptor
+            names[old] = pads[old]?.name
+            held[old] = false
         }
         pads[p] = device
         remembered[p] = device.descriptor
+        names[p] = device.name
+        held[p] = false
+        benched -= device.descriptor
     }
 
     fun key(p: Int, code: Int, down: Boolean, touch: Boolean = false): Boolean {

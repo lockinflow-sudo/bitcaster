@@ -137,6 +137,30 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
         column.addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
     }
 
+    /** A button with a second line, an optional icon and an optional mark on the right, such as ✓. */
+    fun item(name: String, detail: String?, icon: Int = 0, mark: String? = null, color: Int = Color.WHITE,
+        close: Boolean = false, action: () -> Unit) {
+        val row = LinearLayout(owner).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = owner.dp(52)
+            setPadding(owner.dp(14), owner.dp(8), owner.dp(14), owner.dp(8))
+            background = owner.round(panel, 14)
+            if (icon != 0) addView(ImageView(owner).apply {
+                setImageResource(icon)
+                imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            }, LinearLayout.LayoutParams(owner.dp(28), owner.dp(28)).apply { rightMargin = owner.dp(12) })
+            addView(LinearLayout(owner).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(owner.label(name, 16f, color, true).apply { maxLines = 2 })
+                if (detail != null) addView(owner.label(detail, 13f, muted).apply { maxLines = 2 })
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (mark != null) addView(owner.label(mark, 16f, mint, true).apply { setPadding(owner.dp(8), 0, 0, 0) })
+            contentDescription = listOfNotNull(name, detail, mark?.let { if (it == "✓") "Selected" else it }).joinToString(". ")
+            tap { if (close) dismiss(); action() }
+        }
+        column.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
+    }
+
     override fun show() {
         super.show()
         window?.setLayout(minOf(owner.resources.displayMetrics.widthPixels, owner.dp(520)), WRAP_CONTENT)

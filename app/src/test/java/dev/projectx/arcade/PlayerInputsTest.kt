@@ -112,6 +112,88 @@ class PlayerInputsTest {
         assertEquals(listOf("0 key 7 false", "0 move 0 0"), log.takeLast(2))
     }
 
+    @Test fun aNewDeviceTakesTheSeatThatWasTapped() {
+        val players = inputs(4)
+        players.update(pads.take(1))
+        assertEquals(0, players.port(1))
+        assertTrue(players.update(pads.take(2), expected = 0))
+        assertEquals(0, players.port(2))
+        // The pushed-out pad stays connected but isn't seated again on its own.
+        assertEquals(-1, players.port(1))
+        assertFalse(players.update(pads.take(3)))
+        assertEquals(-1, players.port(1))
+        assertEquals(1, players.port(3))
+    }
+
+    @Test fun phonesFillGuestSeatsAndGamepadsJoinP1() {
+        val players = inputs(2)
+        val phone = pads[1].copy(name = "Sam’s Phone")
+        players.update(listOf(phone), 1..1) { it.name == "Sam’s Phone" }
+        assertNull(players.pad(0))
+        assertEquals(1, players.port(phone.id))
+        players.update(listOf(phone, pads[0]), 1..1) { it.name == "Sam’s Phone" }
+        assertEquals(0, players.port(pads[0].id))
+    }
+
+    @Test fun removedPadsStayOutUntilChosenAgain() {
+        val players = inputs(2)
+        players.update(pads.take(1))
+        players.remove(0)
+        assertNull(players.pad(0))
+        assertNull(players.name(0))
+        players.update(emptyList())
+        players.update(pads.take(1))
+        assertEquals(-1, players.port(1))
+        assertTrue(players.isBenched("pad1"))
+        players.place(1, pads[0])
+        assertFalse(players.isBenched("pad1"))
+        assertEquals(1, players.port(1))
+    }
+
+    @Test fun aSeatCanWaitForASavedControllerToTurnOn() {
+        val players = inputs(2)
+        players.hold(1, "pad5", "Saved pad")
+        assertTrue(players.waiting(1))
+        assertEquals("Saved pad", players.name(1))
+        players.update(pads.take(1))
+        assertEquals(0, players.port(1))
+        players.update(listOf(pads[0], pads[4]))
+        assertEquals(1, players.port(5))
+        assertFalse(players.waiting(1))
+        // Turned off again, it keeps its seat and name.
+        players.update(pads.take(1))
+        assertTrue(players.waiting(1))
+        assertEquals("Same model", players.name(1))
+    }
+
+    @Test fun aHeldSeatIsntGivenToAnotherDevice() {
+        val players = inputs(2)
+        players.hold(1, "pad5", "Saved pad")
+        val phone = pads[1].copy(name = "Sam’s Phone")
+        players.update(listOf(phone), 1..1) { it.name == "Sam’s Phone" }
+        assertEquals(0, players.port(phone.id))
+        assertTrue(players.waiting(1))
+        assertEquals("pad5", players.descriptor(1))
+    }
+
+    @Test fun removingAWaitingSeatKeepsItsControllerOut() {
+        val players = inputs(2)
+        players.hold(1, "pad5", "Saved pad")
+        players.remove(1)
+        assertTrue(players.isBenched("pad5"))
+        players.update(listOf(pads[4]))
+        assertEquals(-1, players.port(pads[4].id))
+    }
+
+    @Test fun pairingOnlyListsLikelyControllers() {
+        for (name in listOf("Xbox Wireless Controller", "8BitDo SN30 Pro", "Wireless Controller", "DualSense",
+                "Joy-Con (L)", "Pro Controller", "GameSir T4", "BitCaster Pad", "SHIELD Controller"))
+            assertTrue(name, CONTROLLER_NAMES.matcher(name).find())
+        for (name in listOf("ihoment_H5082_F911", "25:2B:25:AC:29:C3", "JBL Flip 5", "Galaxy Buds", "Living Room TV",
+                "Padma’s Phone", "Smart Switch"))
+            assertFalse(name, CONTROLLER_NAMES.matcher(name).find())
+    }
+
     @Test fun explicitPortsKeepAndroidButtonMapping() {
         assertEquals(KEYCODE_BUTTON_B, gamepadKey(KEYCODE_BUTTON_A))
         assertEquals(KEYCODE_BUTTON_A, gamepadKey(KEYCODE_BUTTON_B))

@@ -229,16 +229,38 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun howToPlay() {
-        sheet = Sheet(this@MainActivity, "How to play",
-            "Add a backup or homebrew game. A ZIP can hold several games.\n\n" +
-                "Swipe the controllers to choose a system. Search finds games across all systems. " +
-                "Press a shelf cartridge to start or the top cartridge to resume. " +
-                "Tap ••• or press Back to pause and save.\n\n" +
-                "Tap the cast icon, here or above the game, to play on your TV. " +
-                "Your phone becomes the controller.").apply {
-            option("Got it", mint) {}
+        sheet = Sheet(this@MainActivity, "Help").apply {
+            helpTopics(this)
             show()
         }
+    }
+
+    private fun helpTopics(dialog: Sheet): Unit = with(dialog) {
+        back = null
+        page("Help")
+        item("Playing games", "Add games, pause, save and cast", R.drawable.seat_add) {
+            helpPage(dialog, "Playing games", HELP_PLAYING)
+        }
+        item("Bluetooth controllers", "Pair a gamepad and pick a player", R.drawable.seat_gamepad) {
+            helpPage(dialog, "Bluetooth controllers", HELP_CONTROLLERS)
+        }
+        item("Phone as a controller", "Use a second phone or tablet as a gamepad", R.drawable.seat_phone) {
+            helpPage(dialog, "Phone as a controller", HELP_PHONE)
+        }
+        if (BuildConfig.LINKED_PLAY) item("Linked Play", "Show the game on the controller phone too", R.drawable.seat_tablet) {
+            helpPage(dialog, "Linked Play", HELP_LINKED)
+        }
+        option("Got it", mint) {}
+    }
+
+    private fun helpPage(dialog: Sheet, title: String, text: String): Unit = with(dialog) {
+        back = { helpTopics(dialog) }
+        page(title)
+        control(label(text, 15f).apply {
+            setLineSpacing(0f, 1.25f)
+            setPadding(dp(10), 0, dp(10), dp(10))
+        })
+        option("Back", close = false) { helpTopics(dialog) }
     }
 
     private fun newCastKey() = CastKey(this).apply {
@@ -264,9 +286,9 @@ class MainActivity : ComponentActivity() {
                     setPadding(dp(6), dp(9), dp(6), dp(19))
                 })
                 addView(hardwareKey("+  Add game", true).apply { tap { chooseFile() } }, MATCH_PARENT, dp(54))
-                addView(hardwareKey("Use as controller").apply { tap { useAsController() } },
+                addView(hardwareKey("Use this device as a gamepad").apply { tap { useAsController() } },
                     LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
-                addView(label(".nes    .gb    .gbc    .zip", 14f, muted).apply {
+                addView(label(".nes   .gb   .gbc   .sfc   .chd   .cue   .zip", 14f, muted).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(14), 0, 0)
                 })
@@ -480,3 +502,40 @@ class MainActivity : ComponentActivity() {
             .putExtra(GameActivity.EXTRA_CONTINUE, resume))
     }
 }
+
+private const val HELP_PLAYING =
+    "1.  Tap + Add and choose a backup or homebrew game. A ZIP can hold several games.\n" +
+        "2.  Swipe the controllers to pick a system. Search finds games on every system.\n" +
+        "3.  Tap a cartridge on the shelf to start. The top cartridge resumes your last game.\n" +
+        "4.  Tap ••• or press Back to pause. Leaving the app keeps your place. Tap Save to keep a copy you can load later.\n\n" +
+        "Tap the cast icon, here or above the game, to play on your TV. This phone becomes the controller."
+
+private const val HELP_CONTROLLERS =
+    "1.  Turn on the gamepad and put it in pairing mode.\n" +
+        "2.  In a game, tap ••• then Controllers.\n" +
+        "3.  Tap a player, then Pair a new controller.\n" +
+        "4.  Choose your gamepad. Not in the list? Tap Show all Bluetooth devices.\n\n" +
+        "Next time, just turn the gamepad on and it joins the game. " +
+        "Gamepads you've used before also appear when you tap a player.\n\n" +
+        "To take a gamepad out, tap its player, then Remove from game. " +
+        "Remove old gamepads from the list in Settings → Controllers → Saved controllers."
+
+private const val HELP_PHONE =
+    "Both phones need BitCaster. The host runs the game. The other phone is the controller.\n\n" +
+        "1.  On the controller phone, tap Use this device as a gamepad, then Start controller.\n" +
+        "2.  On the host, start a game, then tap ••• → Controllers. Tap an empty player, such as P2, " +
+        "then Use another phone.\n" +
+        "3.  On the controller phone, tap Find host phone and choose the host. Then tap Use controller.\n\n" +
+        "Next time, tap Reconnect on the controller phone.\n\n" +
+        "Can't find it? On the controller phone tap Make visible. Then on the host tap the player, " +
+        "Pair a new controller, then Show all Bluetooth devices.\n\n" +
+        "Still won't connect? Some tablets only accept a phone they connect to themselves. " +
+        "Open Bluetooth settings on the host and tap the controller phone's name."
+
+private const val HELP_LINKED =
+    "See the game on the controller phone's screen as well as the host. Sound stays on the host.\n\n" +
+        "1.  Connect a phone as P2. See Phone as a controller.\n" +
+        "2.  On the host, tap ••• → Controllers → Start Linked Play.\n" +
+        "3.  Within a minute, tap Join Linked Play on the controller phone.\n\n" +
+        "Both phones need Android 13 or newer and the same Wi-Fi network. " +
+        "To stop, tap Stop Linked Play in the same place."
