@@ -6,6 +6,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.swordfish.libretrodroid.GLRetroView
+import com.swordfish.libretrodroid.ShaderConfig
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.coroutines.resume
@@ -70,6 +71,12 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
         ready = true
         if (!hardware && latest == null) refresh()
         return ok
+    }
+
+    fun setSmoothing(enabled: Boolean) {
+        view.queueEvent {
+            gate.use { view.shader = if (enabled) ShaderConfig.Default else ShaderConfig.Sharp }
+        }
     }
 
     /**

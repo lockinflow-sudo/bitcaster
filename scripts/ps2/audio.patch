@@ -1,0 +1,73 @@
+diff --git a/Source/ui_libretro/SH_LibreAudio.cpp b/Source/ui_libretro/SH_LibreAudio.cpp
+index 42067f7..3c10545 100644
+--- a/Source/ui_libretro/SH_LibreAudio.cpp
++++ b/Source/ui_libretro/SH_LibreAudio.cpp
+@@ -1,10 +1,8 @@
+ #include "SH_LibreAudio.h"
+ #include "ext/libretro.h"
+-#include <cstring>
+ #include <mutex>
+ 
+ extern retro_audio_sample_batch_t g_set_audio_sample_batch_cb;
+-std::mutex m_buffer_lock;
+ 
+ CSoundHandler* CSH_LibreAudio::HandlerFactory()
+ {
+@@ -14,19 +12,19 @@ CSoundHandler* CSH_LibreAudio::HandlerFactory()
+ void CSH_LibreAudio::Write(int16* buffer, unsigned int sampleCount, unsigned int sampleRate)
+ {
+ 	std::lock_guard<std::mutex> lock(m_buffer_lock);
+-	m_buffer.resize(sampleCount * sizeof(int16));
+-	memcpy(m_buffer.data(), buffer, sampleCount * sizeof(int16));
++	m_buffer.insert(m_buffer.end(), buffer, buffer + sampleCount);
+ }
+ 
+ void CSH_LibreAudio::ProcessBuffer()
+ {
+-	if(!m_buffer.empty())
++	// Hand off all stereo samples since the last video frame without blocking the VM during playback.
+ 	{
+ 		std::lock_guard<std::mutex> lock(m_buffer_lock);
+-		if(g_set_audio_sample_batch_cb)
+-			g_set_audio_sample_batch_cb(m_buffer.data(), m_buffer.size() / (2 * sizeof(int16)));
+-		m_buffer.clear();
++		m_pending.swap(m_buffer);
+ 	}
++	if(!m_pending.empty() && g_set_audio_sample_batch_cb)
++		g_set_audio_sample_batch_cb(m_pending.data(), m_pending.size() / 2);
++	m_pending.clear();
+ }
+ 
+ bool CSH_LibreAudio::HasFreeBuffers()
+@@ -36,6 +34,8 @@ bool CSH_LibreAudio::HasFreeBuffers()
+ 
+ void CSH_LibreAudio::Reset()
+ {
++	std::lock_guard<std::mutex> lock(m_buffer_lock);
++	m_buffer.clear();
+ }
+ 
+ void CSH_LibreAudio::RecycleBuffers()
+diff --git a/Source/ui_libretro/SH_LibreAudio.h b/Source/ui_libretro/SH_LibreAudio.h
+index ceaddd0..b0a86bd 100644
+--- a/Source/ui_libretro/SH_LibreAudio.h
++++ b/Source/ui_libretro/SH_LibreAudio.h
+@@ -22,5 +22,6 @@ public:
+ 
+ private:
+ 	std::vector<int16> m_buffer;
++	std::vector<int16> m_pending;
+ 	std::mutex m_buffer_lock;
+ };
+diff --git a/Source/ui_libretro/main_libretro.cpp b/Source/ui_libretro/main_libretro.cpp
+index 8a07c26..59c8f21 100644
+--- a/Source/ui_libretro/main_libretro.cpp
++++ b/Source/ui_libretro/main_libretro.cpp
+@@ -555,5 +555,6 @@ void retro_init()
+ 		libretro_supports_bitmasks = true;
+ 
+-	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 22);
++	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 4);
++	CAppConfig::GetInstance().SetPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 4);
+ 
+ 	m_virtualMachine = new CPS2VM();

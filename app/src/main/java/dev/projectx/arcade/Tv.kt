@@ -82,7 +82,12 @@ class TvScreen(context: Context, display: Display) : Presentation(context, displ
 
     private var limit = 1080
 
-    fun attachGame(view: SurfaceView, height: Int) {
+    private var aspect = 1f
+    private var picture = TvPicture.ORIGINAL
+
+    internal fun attachGame(view: SurfaceView, height: Int, aspect: Float, picture: TvPicture) {
+        this.aspect = aspect
+        this.picture = picture
         limit = height
         view.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
@@ -101,11 +106,16 @@ class TvScreen(context: Context, display: Display) : Presentation(context, displ
         resizeGame(limit)
     }
 
-    fun resizeGame(height: Int) {
+    internal fun resizeGame(height: Int, picture: TvPicture = this.picture) {
+        this.picture = picture
         limit = height
         if (frame.width <= 0 || frame.height <= 0) return
         val (w, h) = tvBuffer(frame.width, frame.height, limit)
-        (frame.getChildAt(0) as? SurfaceView)?.holder?.setFixedSize(w, h)
+        val view = frame.getChildAt(0) as? SurfaceView ?: return
+        view.holder.setFixedSize(w, h)
+        val (x, y) = picture.scale(w.toFloat() / h, aspect)
+        view.scaleX = x
+        view.scaleY = y
     }
 }
 
@@ -114,3 +124,21 @@ internal fun tvBuffer(width: Int, height: Int, limit: Int): Pair<Int, Int> {
     val scale = minOf(1.0, limit.toDouble() / height, limit * 16.0 / (9 * width))
     return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }
+
+internal enum class TvPicture(val label: String) {
+    ORIGINAL("Original"), FULL("Full screen"), ZOOM("Zoom");
+
+    // LibretroDroid centers the game inside its buffer. Scale around the center
+    // to remove the bars on one axis, or both axes equally for a cropped zoom.
+    fun scale(screen: Float, game: Float): Pair<Float, Float> {
+        val x = maxOf(1f, screen / game)
+        val y = maxOf(1f, game / screen)
+        return when (this) {
+            ORIGINAL -> 1f to 1f
+            FULL -> x to y
+            ZOOM -> maxOf(x, y) to maxOf(x, y)
+        }
+    }
+}
+
+internal fun pspResolution(scale: Int) = "${480 * scale}x${272 * scale}"

@@ -13,6 +13,24 @@ class PerformanceTest {
         assertEquals(1920 to 810, tvBuffer(2560, 1080, 1080))
     }
 
+    @Test fun tvPictureRemovesOnlyTheFittedBars() {
+        for (screen in listOf(16f / 9, 4f / 3, 9f / 16, 21f / 9)) {
+            for (console in Console.entries) {
+                val game = console.aspect
+                assertEquals(1f to 1f, TvPicture.ORIGINAL.scale(screen, game))
+                val (x, y) = TvPicture.FULL.scale(screen, game)
+                assertEquals(1f, minOf(1f, game / screen) * x, .0001f)
+                assertEquals(1f, minOf(1f, screen / game) * y, .0001f)
+                val zoom = maxOf(x, y)
+                assertEquals(zoom to zoom, TvPicture.ZOOM.scale(screen, game))
+            }
+        }
+    }
+
+    @Test fun pspScalesMatchCoreOptions() {
+        assertEquals(listOf("480x272", "960x544", "1440x816", "1920x1088"), (1..4).map(::pspResolution))
+    }
+
     @Test fun largeStatesUseLongerRecoveryInterval() {
         assertEquals(15000L, Console.PLAYSTATION.recoveryIntervalMs)
         assertEquals(15000L, Console.SNES.recoveryIntervalMs)

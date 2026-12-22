@@ -15,7 +15,6 @@ revision=fcca0c4ad8dc6cbc4f182194a067247a9c564f7c
 src=$PWD/.tmp/play
 build=$PWD/.tmp/ps2-build-$abi
 out=$PWD/.tmp/ps2/$abi
-patch=$PWD/scripts/ps2/core.patch
 mkdir -p "$out"
 if [[ ! -d $src/.git ]]; then
     git init -q "$src"
@@ -27,8 +26,13 @@ git -C "$src" submodule update --init --depth 1 --jobs "$jobs" -- deps/{CodeGen,
 git -C "$src/deps/Dependencies" submodule update --init --depth 1 --jobs "$jobs" -- ghc_filesystem xxHash zlib zstd
 # The upstream VM source uses CRLF. Keep our patch in LF like the rest of this repo.
 sed -i 's/\r$//' "$src/Source/PS2VM.cpp"
-if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
-    git -C "$src" apply "$patch"
+for patch in "$PWD"/scripts/ps2/{core,audio,display}.patch; do
+    if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
+        git -C "$src" apply "$patch"
+    fi
+done
+if ! cmp -s scripts/ps2/FieldOffset.h "$src/Source/gs/FieldOffset.h"; then
+    cp scripts/ps2/FieldOffset.h "$src/Source/gs/"
 fi
 cmake -S "$src" -B "$build" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \

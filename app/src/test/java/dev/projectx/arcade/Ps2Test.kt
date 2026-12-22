@@ -70,11 +70,11 @@ class Ps2Test {
 
     @Test fun sticksArbitrateIndependentlyAndClearOnPause() {
         val events = mutableListOf<Pair<Boolean, Float>>()
-        val players = PlayerInputs(1, { _, _, _ -> }, { _, _, _ -> }) { x, _, right -> events += right to x }
-        players.stick(.3f, 0f)
-        players.stick(.7f, 0f, right = true)
-        players.stick(-1f, 0f, touch = true, right = true)
-        players.stick(0f, 0f, touch = true, right = true)
+        val players = PlayerInputs(1, { _, _, _ -> }, { _, _, _ -> }) { _, x, _, right -> events += right to x }
+        players.stick(0, .3f, 0f)
+        players.stick(0, .7f, 0f, right = true)
+        players.stick(0, -1f, 0f, touch = true, right = true)
+        players.stick(0, 0f, 0f, touch = true, right = true)
         players.clear()
         assertEquals(listOf(false to .3f, true to .7f, true to -1f, true to .7f, false to 0f, true to 0f), events)
     }

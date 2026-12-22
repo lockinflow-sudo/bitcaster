@@ -45,22 +45,122 @@ index 2546678..2845e87 100644
  		g_video_cb(RETRO_HW_FRAME_BUFFER_VALID, GetCrtWidth() * g_res_factor, GetCrtHeight() * g_res_factor, 0);
  }
 diff --git a/Source/ui_libretro/PH_Libretro_Input.cpp b/Source/ui_libretro/PH_Libretro_Input.cpp
-index 3f9a1ea..50c73cf 100644
+index 3f9a1ea..7c09610 100644
 --- a/Source/ui_libretro/PH_Libretro_Input.cpp
 +++ b/Source/ui_libretro/PH_Libretro_Input.cpp
-@@ -36,8 +36,8 @@ void CPH_Libretro_Input::UpdateInputState()
- 			else
- 				index = RETRO_DEVICE_INDEX_ANALOG_RIGHT;
+@@ -11,36 +11,39 @@ void CPH_Libretro_Input::UpdateInputState()
+ 	std::lock_guard<std::mutex> lock(m_input_mutex);
+ 	g_input_poll_cb();
+ 
+-	if(libretro_supports_bitmasks)
++	for(unsigned int pad = 0; pad < PADS; pad++)
+ 	{
+-		m_btns_state = g_input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+-	}
+-	else
+-	{
+-		m_btns_state = 0;
+-		for(unsigned int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R3; i++)
++		if(libretro_supports_bitmasks)
+ 		{
+-			if(g_input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, i))
+-				m_btns_state |= (1 << i);
++			m_btns_state[pad] = g_input_state_cb(pad, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+ 		}
+-	}
+-
+-	for(unsigned int i = 0; i <= PS2::CControllerInfo::ANALOG_RIGHT_Y + 1; i++)
+-	{
+-		auto currentButtonId = static_cast<PS2::CControllerInfo::BUTTON>(i);
+-		if(PS2::CControllerInfo::IsAxis(currentButtonId))
++		else
+ 		{
+-			int index;
+-			if(i < 2)
+-				index = RETRO_DEVICE_INDEX_ANALOG_LEFT;
+-			else
+-				index = RETRO_DEVICE_INDEX_ANALOG_RIGHT;
++			m_btns_state[pad] = 0;
++			for(unsigned int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R3; i++)
++			{
++				if(g_input_state_cb(pad, RETRO_DEVICE_JOYPAD, 0, i))
++					m_btns_state[pad] |= (1 << i);
++			}
++		}
  
 -			float value = g_input_state_cb(0, RETRO_DEVICE_ANALOG, index, g_ds2_to_retro_btn_map[currentButtonId]);
 -			uint8 val = static_cast<int8>((value / 0xFF) + 0.5) + 0x7F;
-+			int value = g_input_state_cb(0, RETRO_DEVICE_ANALOG, index, g_ds2_to_retro_btn_map[currentButtonId]);
-+			uint8 val = (value + 32768) >> 8;
- 			if(val > 0x7F - 5 && val < 0x7F + 5)
- 				val = 0x7F;
- 			m_axis_btn_state[currentButtonId] = val;
+-			if(val > 0x7F - 5 && val < 0x7F + 5)
+-				val = 0x7F;
+-			m_axis_btn_state[currentButtonId] = val;
++		for(unsigned int i = 0; i <= PS2::CControllerInfo::ANALOG_RIGHT_Y + 1; i++)
++		{
++			auto currentButtonId = static_cast<PS2::CControllerInfo::BUTTON>(i);
++			if(PS2::CControllerInfo::IsAxis(currentButtonId))
++			{
++				int index;
++				if(i < 2)
++					index = RETRO_DEVICE_INDEX_ANALOG_LEFT;
++				else
++					index = RETRO_DEVICE_INDEX_ANALOG_RIGHT;
++
++				int value = g_input_state_cb(pad, RETRO_DEVICE_ANALOG, index, g_ds2_to_retro_btn_map[currentButtonId]);
++				uint8 val = (value + 32768) >> 8;
++				if(val > 0x7F - 5 && val < 0x7F + 5)
++					val = 0x7F;
++				m_axis_btn_state[pad][currentButtonId] = val;
++			}
+ 		}
+ 	}
+ }
+@@ -50,17 +53,20 @@ void CPH_Libretro_Input::Update(uint8* ram)
+ 	std::lock_guard<std::mutex> lock(m_input_mutex);
+ 	for(auto* interface : m_interfaces)
+ 	{
+-		for(unsigned int i = 0; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
++		for(unsigned int pad = 0; pad < PADS; pad++)
+ 		{
+-			auto currentButtonId = static_cast<PS2::CControllerInfo::BUTTON>(i);
+-			if(PS2::CControllerInfo::IsAxis(currentButtonId))
++			for(unsigned int i = 0; i < PS2::CControllerInfo::MAX_BUTTONS; i++)
+ 			{
+-				interface->SetAxisState(0, currentButtonId, m_axis_btn_state[currentButtonId], ram);
+-			}
+-			else
+-			{
+-				uint32 val = m_btns_state & (1 << g_ds2_to_retro_btn_map[currentButtonId]);
+-				interface->SetButtonState(0, currentButtonId, val != 0, ram);
++				auto currentButtonId = static_cast<PS2::CControllerInfo::BUTTON>(i);
++				if(PS2::CControllerInfo::IsAxis(currentButtonId))
++				{
++					interface->SetAxisState(pad, currentButtonId, m_axis_btn_state[pad][currentButtonId], ram);
++				}
++				else
++				{
++					uint32 val = m_btns_state[pad] & (1 << g_ds2_to_retro_btn_map[currentButtonId]);
++					interface->SetButtonState(pad, currentButtonId, val != 0, ram);
++				}
+ 			}
+ 		}
+ 	}
+diff --git a/Source/ui_libretro/PH_Libretro_Input.h b/Source/ui_libretro/PH_Libretro_Input.h
+index 5e1e3bd..4ebbf58 100644
+--- a/Source/ui_libretro/PH_Libretro_Input.h
++++ b/Source/ui_libretro/PH_Libretro_Input.h
+@@ -18,7 +18,9 @@ public:
+ 	void UpdateInputState();
+ 
+ private:
+-	int16 m_btns_state = 0;
+-	uint8 m_axis_btn_state[4] = {0x7F};
++	// The PS2 has two controller ports. Libretro ports 0 and 1 feed them.
++	static constexpr unsigned int PADS = 2;
++	int16 m_btns_state[PADS] = {};
++	uint8 m_axis_btn_state[PADS][4] = {{0x7F, 0x7F, 0x7F, 0x7F}, {0x7F, 0x7F, 0x7F, 0x7F}};
+ 	std::mutex m_input_mutex;
+ };
 diff --git a/Source/ui_libretro/main_libretro.cpp b/Source/ui_libretro/main_libretro.cpp
-index 8a07c26..6791a9f 100644
+index 8a07c26..cb694de 100644
 --- a/Source/ui_libretro/main_libretro.cpp
 +++ b/Source/ui_libretro/main_libretro.cpp
 @@ -18,6 +18,7 @@
@@ -80,7 +180,15 @@ index 8a07c26..6791a9f 100644
          {"play_presentation_mode", "Presentation Mode; Fit Screen|Fill Screen|Original Size"},
          {"play_bilinear_filtering", "Force Bilinear Filtering; false|true"},
          {NULL, NULL},
-@@ -188,8 +189,8 @@ void retro_get_system_av_info(struct retro_system_av_info* info)
+@@ -153,6 +154,7 @@ void SetupInputHandler()
+ 		};
+ 
+ 		static const struct retro_controller_info ports[] = {
++		    {controllers, 1},
+ 		    {controllers, 1},
+ 		    {NULL, 0},
+ 		};
+@@ -188,8 +190,8 @@ void retro_get_system_av_info(struct retro_system_av_info* info)
  	info->timing.sample_rate = 44100;
  	info->geometry.base_width = 640;
  	info->geometry.base_height = 448;
@@ -91,7 +199,7 @@ index 8a07c26..6791a9f 100644
  	info->geometry.aspect_ratio = 4.0 / 3.0;
  }
  
-@@ -239,6 +240,25 @@ unsigned retro_get_region(void)
+@@ -239,6 +241,25 @@ unsigned retro_get_region(void)
  	return RETRO_REGION_NTSC;
  }
  
@@ -117,7 +225,7 @@ index 8a07c26..6791a9f 100644
  size_t retro_serialize_size(void)
  {
  	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
-@@ -252,6 +272,8 @@ bool retro_serialize(void* data, size_t size)
+@@ -252,6 +273,8 @@ bool retro_serialize(void* data, size_t size)
  
  	try
  	{
@@ -126,7 +234,7 @@ index 8a07c26..6791a9f 100644
  		Framework::CMemStream stateStream;
  		Framework::CZipArchiveWriter archive;
  
-@@ -259,9 +281,15 @@ bool retro_serialize(void* data, size_t size)
+@@ -259,9 +282,15 @@ bool retro_serialize(void* data, size_t size)
  		m_virtualMachine->m_iop->SaveState(archive);
  		m_virtualMachine->m_ee->m_gs->SaveState(archive);
  
@@ -144,7 +252,7 @@ index 8a07c26..6791a9f 100644
  	}
  	catch(...)
  	{
-@@ -277,7 +305,12 @@ bool retro_unserialize(const void* data, size_t size)
+@@ -277,7 +306,12 @@ bool retro_unserialize(const void* data, size_t size)
  
  	try
  	{
@@ -158,7 +266,7 @@ index 8a07c26..6791a9f 100644
  		Framework::CZipArchiveReader archive(stateStream);
  
  		try
-@@ -285,6 +318,9 @@ bool retro_unserialize(const void* data, size_t size)
+@@ -285,6 +319,9 @@ bool retro_unserialize(const void* data, size_t size)
  			m_virtualMachine->m_ee->LoadState(archive);
  			m_virtualMachine->m_iop->LoadState(archive);
  			m_virtualMachine->m_ee->m_gs->LoadState(archive);
@@ -168,7 +276,7 @@ index 8a07c26..6791a9f 100644
  		}
  		catch(...)
  		{
-@@ -354,8 +390,7 @@ void updateVars()
+@@ -354,8 +391,7 @@ void updateVars()
  			{
  			case 0:
  			{
@@ -178,7 +286,7 @@ index 8a07c26..6791a9f 100644
  				if(res_factor != g_res_factor)
  				{
  					g_res_factor = res_factor;
-@@ -418,30 +453,22 @@ void checkVarsUpdates()
+@@ -418,30 +454,22 @@ void checkVarsUpdates()
  	updates = false;
  }
  
@@ -220,7 +328,7 @@ index 8a07c26..6791a9f 100644
  	}
  
  	if(m_virtualMachine)
-@@ -460,19 +487,9 @@ void retro_run()
+@@ -460,19 +488,9 @@ void retro_run()
  
  void retro_reset(void)
  {
@@ -243,7 +351,7 @@ index 8a07c26..6791a9f 100644
  }
  
  bool retro_load_game(const retro_game_info* info)
-@@ -492,6 +509,7 @@ bool retro_load_game(const retro_game_info* info)
+@@ -492,6 +510,7 @@ bool retro_load_game(const retro_game_info* info)
  	}
  #endif
  
@@ -251,7 +359,7 @@ index 8a07c26..6791a9f 100644
  	fs::path filePath = info->path;
  	if(BootableUtils::IsBootableExecutablePath(filePath))
  	{
-@@ -503,6 +521,10 @@ bool retro_load_game(const retro_game_info* info)
+@@ -503,6 +522,10 @@ bool retro_load_game(const retro_game_info* info)
  		CAppConfig::GetInstance().SetPreferencePath(PREF_PS2_CDROM0_PATH, filePath);
  		CAppConfig::GetInstance().Save();
  	}
@@ -262,7 +370,7 @@ index 8a07c26..6791a9f 100644
  	first_run = false;
  
  	auto rgb = RETRO_PIXEL_FORMAT_XRGB8888;
-@@ -523,7 +545,7 @@ bool retro_load_game(const retro_game_info* info)
+@@ -523,7 +546,7 @@ bool retro_load_game(const retro_game_info* info)
  	g_hw_render.depth = true;
  	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
  
@@ -271,7 +379,7 @@ index 8a07c26..6791a9f 100644
  
  	g_environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
  
-@@ -547,7 +569,11 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* i
+@@ -547,7 +570,11 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* i
  void retro_init()
  {
  #ifdef __ANDROID__
@@ -284,7 +392,7 @@ index 8a07c26..6791a9f 100644
  #endif
  	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
  
-@@ -574,18 +600,9 @@ void retro_deinit()
+@@ -574,18 +601,9 @@ void retro_deinit()
  
  	if(m_virtualMachine)
  	{

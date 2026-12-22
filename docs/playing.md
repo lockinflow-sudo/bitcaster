@@ -6,6 +6,10 @@ How the controls and settings work. To install the app and add games, start with
 
 On the host, open **Pause → TV rendering**. Start with **1080p · Balanced**. If the picture stutters, try **720p · Performance** in the same part of the game. The choice applies immediately and carries over to future games. It limits the size of the picture BitCaster draws. Smart View and the TV still control the wireless stream and display settings.
 
+**Picture** remembers a setting for each console. Original keeps the whole picture in proportion. Full screen stretches it to fit the TV. Zoom crops the edges and can hide scores or menus. Games that draw their own borders may still show them.
+
+For NES, Game Boy, SNES and PlayStation, turn on **Smoothing** to soften pixel edges. For PSP, try **PSP resolution → 2×** for sharper 3D graphics. Try 3× or 4× if play stays smooth. Return to 1× if the phone gets hot or the game slows down. Changing PSP resolution while casting saves and reloads the game. These choices only affect TV play.
+
 For a two-player test, keep the second phone in **Use this device as a gamepad** and leave Linked Play off. Compare how quickly each player's button presses appear on the TV. If both players feel delayed even with smooth motion, try the TV's Game Mode if available.
 
 ## Controllers and multiplayer
@@ -26,14 +30,14 @@ The host’s top bar shows connected players next to P1. The badges stay visible
 
 Resume and select the multiplayer mode inside the game. Some games check for the adapter at startup. Save your progress before restarting. Seats last for the current game session, including when you move to a TV. Check the seats after reconnecting identical controllers.
 
-SNES and PlayStation support two players. The controller phone switches to landscape and shows the matching face and shoulder buttons. Game Boy and Game Boy Color use one controller port. Link cable play isn’t supported.
+SNES, PlayStation and PlayStation 2 support two players. The controller phone switches to landscape and shows the matching face and shoulder buttons. On PlayStation and PlayStation 2, its on-screen sticks work too when both phones run this version. Game Boy, Game Boy Advance and PSP use one controller port. Link cable and PSP wireless play aren’t supported.
 
 ## Use another Android phone as a controller
 
-Install this build of BitCaster on both phones. Only the host needs the NES, SNES or PlayStation game. You can keep playing on the host screen or cast to a TV. The guest acts as a standard Bluetooth gamepad, so the phones don’t need to share a Wi-Fi network.
+Install this build of BitCaster on both phones. Only the host needs the NES, SNES, PlayStation or PlayStation 2 game. You can keep playing on the host screen or cast to a TV. The guest acts as a standard Bluetooth gamepad, so the phones don’t need to share a Wi-Fi network.
 
 1. **Guest** — On an empty library, tap **Use this device as a gamepad**. If you already have games, open the library gear → **Controllers → Use this device as a gamepad**. Tap **Start controller** and grant Nearby devices access.
-2. **Host** — Open an NES, SNES or PlayStation game, then **Pause → Controllers**. Tap an open seat, then **Use another phone**. On the guest tap **Find host phone** and select the host by its Bluetooth name. If the guest can’t find it, tap **Make this phone visible** on the host. Confirm matching codes on both phones.
+2. **Host** — Open an NES, SNES, PlayStation or PlayStation 2 game, then **Pause → Controllers**. Tap an open seat, then **Use another phone**. On the guest tap **Find host phone** and select the host by its Bluetooth name. If the guest can’t find it, tap **Make this phone visible** on the host. Confirm matching codes on both phones.
 3. **Guest** — Confirm the host name and choose **Use controller**. Keep BitCaster in the foreground. No input goes to the host before this confirmation.
 4. **Host** — The guest takes the seat you tapped. Resume the game. For Robot Hop, press **A** on the guest to join. For a compatible four-player game, enable Four Score before assigning P3 or P4.
 
@@ -49,7 +53,7 @@ Controller mode requires Android’s Bluetooth HID Device profile. Some phones d
 
 ## Linked Play preview
 
-For two Android 13 or newer phones, install the **Linked Play** APK from the [releases page](https://github.com/lockinflow-sudo/bitcaster/releases) on both. To build it yourself, add `-PlinkedPlay` to the Gradle command. It asks for network access, which Android requires even for a phone on the same Wi-Fi. Only the part of BitCaster that shares the picture can use it. The part that runs games can't. Only the host needs the NES, SNES or PlayStation game. Bluetooth carries the controls and invitation. The game picture travels over local Wi-Fi. Sound stays on the host.
+For two Android 13 or newer phones, install the **Linked Play** APK from the [releases page](https://github.com/lockinflow-sudo/bitcaster/releases) on both. To build it yourself, add `-PlinkedPlay` to the Gradle command. It asks for network access, which Android requires even for a phone on the same Wi-Fi. Only the part of BitCaster that shares the picture can use it. The part that runs games can't. Only the host needs the NES, SNES, PlayStation or PlayStation 2 game. Bluetooth carries the controls and invitation. The game picture travels over local Wi-Fi. Sound stays on the host.
 
 1. Connect both phones to the same private Wi-Fi network. On the host, open **Controllers** and connect the other phone as **P2** using the steps above.
 2. After P2 confirms **Use controller**, tap **Start Linked Play** in **Controllers** on the host. The host resumes the game.

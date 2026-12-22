@@ -98,7 +98,7 @@ internal class GamepadView(
 
     /** Top-right of the bezel header, over the cast symbol. Reaches up past the bezel for an easier tap. */
     private val castArea get() = with(geometry) {
-        Box(bezel.right - 50, bezel.y - 10, 50f, screen.y - bezel.y + 10)
+        Box(bezel.right - castWidth, bezel.y - 10, castWidth, screen.y - bezel.y + 10)
     }
     private val playerKey = openPlayers?.let { open ->
         View(context).apply {

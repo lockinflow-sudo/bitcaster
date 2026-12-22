@@ -24,9 +24,13 @@ internal object PlayerLink {
     private const val QUIT = 82
     // What the host's TV shows: title, TV name and seconds played. An empty title means it stopped casting.
     private const val CAST = 83
+    // Guest to host, only on the stick service: both sticks as signed bytes, left x, y then right x, y.
+    private const val STICKS = 84
     private const val MAX_TEXT = 120
     /** The host is casting [title] to [tv]. [start] is when play began, on this phone's elapsedRealtime clock. */
     data class Cast(val title: String, val tv: String, val start: Long)
+    /** A guest's analog sticks, each axis -127 to 127. */
+    data class Sticks(val lx: Int = 0, val ly: Int = 0, val rx: Int = 0, val ry: Int = 0)
     class Peer(val name: String) {
         val invitation = MutableStateFlow<ByteArray?>(null)
         val quit = MutableStateFlow(false)
@@ -35,6 +39,11 @@ internal object PlayerLink {
     // The same link with CAST messages. Older guests stop at any byte they don't know, so they keep the
     // first service and new guests try this one first.
     private val castService = UUID.fromString("5b0d6e43-8f43-4c4e-9a37-2f1c8e6a91d4")
+    // The cast link, and the guest may also send STICKS. Hosts before it end the link on any guest
+    // data, so guests send sticks only here.
+    private val stickService = UUID.fromString("0f3c7a52-6d1e-4b8a-9c25-7e4a1b9d3f60")
+    // Newest first. A guest falls back along this list to reach an older host.
+    private val services = listOf(stickService, castService, service)
 
     // Android's public InputDevice API doesn't expose the Bluetooth address. Require a
     // unique name on both sides, and never use this match to grant control of a player.
@@ -55,14 +64,17 @@ internal object PlayerLink {
         }
     }
 
+    /** [sticks] gets a guest's analog sticks on the main thread. Only a seated guest's are passed on. */
     suspend fun host(adapter: BluetoothAdapter, seats: StateFlow<List<String?>>, style: PadStyle,
-        cast: StateFlow<Cast?>, peer: (Peer, Boolean) -> Unit) = coroutineScope {
-        launch { serve(adapter, service, "BitCaster player", seats, style, null, peer) }
-        launch { serve(adapter, castService, "BitCaster player 2", seats, style, cast, peer) }
+        cast: StateFlow<Cast?>, peer: (Peer, Boolean) -> Unit, sticks: (Peer, Sticks) -> Unit) = coroutineScope {
+        launch { serve(adapter, service, "BitCaster player", seats, style, null, peer, null) }
+        launch { serve(adapter, castService, "BitCaster player 2", seats, style, cast, peer, null) }
+        launch { serve(adapter, stickService, "BitCaster player 3", seats, style, cast, peer, sticks) }
     }
 
     private suspend fun serve(adapter: BluetoothAdapter, uuid: UUID, label: String, seats: StateFlow<List<String?>>,
-        style: PadStyle, cast: StateFlow<Cast?>?, peer: (Peer, Boolean) -> Unit) = withContext(Dispatchers.IO) {
+        style: PadStyle, cast: StateFlow<Cast?>?, peer: (Peer, Boolean) -> Unit,
+        sticks: ((Peer, Sticks) -> Unit)?) = withContext(Dispatchers.IO) {
         try {
             adapter.listenUsingRfcommWithServiceRecord(label, uuid).whileOpen {
                 coroutineScope {
@@ -70,7 +82,7 @@ internal object PlayerLink {
                         val socket = accept()
                         launch(start = CoroutineStart.UNDISPATCHED) {
                             try {
-                                socket.whileOpen { publish(adapter, seats, style, cast, peer) }
+                                socket.whileOpen { publish(adapter, seats, style, cast, peer, sticks) }
                             } catch (_: IOException) {
                                 // Guest disconnected.
                             } catch (_: SecurityException) {
@@ -88,7 +100,7 @@ internal object PlayerLink {
     }
 
     private suspend fun BluetoothSocket.publish(adapter: BluetoothAdapter, seats: StateFlow<List<String?>>, style: PadStyle,
-        cast: StateFlow<Cast?>?, peer: (Peer, Boolean) -> Unit) {
+        cast: StateFlow<Cast?>?, peer: (Peer, Boolean) -> Unit, sticks: ((Peer, Sticks) -> Unit)?) {
         val bonded = adapter.bondedDevices
         if (remoteDevice !in bonded) return
         val name = remoteDevice.name
@@ -136,28 +148,50 @@ internal object PlayerLink {
                     }
                 }
                 // EOF or any unexpected guest data ends this connection.
-                try { inputStream.read() } finally { sender.cancel(); tv?.cancel() }
+                try {
+                    val input = DataInputStream(inputStream)
+                    while (sticks != null && input.read() == STICKS) {
+                        val now = Sticks(input.readByte().toInt(), input.readByte().toInt(),
+                            input.readByte().toInt(), input.readByte().toInt())
+                        // Only while the guest still has a seat, as for its player number.
+                        if (number(name, names, seats.value) != 0) withContext(Dispatchers.Main) { sticks(connection, now) }
+                    }
+                    if (sticks == null) input.read()
+                } finally {
+                    sender.cancel()
+                    tv?.cancel()
+                    // Let go of the guest's sticks with the link.
+                    if (sticks != null) withContext(NonCancellable + Dispatchers.Main) { sticks(connection, Sticks()) }
+                }
             }
         } finally {
             withContext(NonCancellable + Dispatchers.Main) { peer(connection, false) }
         }
     }
 
+    /** [sticks] is sent to a host new enough to take it. */
     suspend fun watch(device: BluetoothDevice, invitation: (ByteArray?) -> Unit, pad: (PadStyle) -> Unit,
-        tv: (Cast?) -> Unit, ended: () -> Unit, changed: (Player?) -> Unit) {
+        tv: (Cast?) -> Unit, ended: () -> Unit, sticks: StateFlow<Sticks>, changed: (Player?) -> Unit) {
         var retry = 1500L
         var quit = false
-        // Try the service with TV details first. A host from before it has only the first one.
-        var modern = true
+        // Try the newest service first. An older host has only the ones before it.
+        var level = 0
         while (currentCoroutineContext().isActive) {
             var open = false
             try {
-                device.createRfcommSocketToServiceRecord(if (modern) castService else service).whileOpen {
+                device.createRfcommSocketToServiceRecord(services[level]).whileOpen {
                     connect()
                     open = true
                     val input = DataInputStream(inputStream)
                     retry = 1500L
-                    while (currentCoroutineContext().isActive) {
+                    val sending = if (services[level] != stickService) null else CoroutineScope(currentCoroutineContext()).launch {
+                        val output = DataOutputStream(outputStream)
+                        sticks.collect { now ->
+                            output.write(byteArrayOf(STICKS.toByte(), now.lx.toByte(), now.ly.toByte(),
+                                now.rx.toByte(), now.ry.toByte()))
+                        }
+                    }
+                    try { while (currentCoroutineContext().isActive) {
                         val number = input.read()
                         if (number == VIDEO) {
                             val size = input.readUnsignedShort()
@@ -190,13 +224,13 @@ internal object PlayerLink {
                             invitation(null)
                             changed(Player.entries.getOrNull(number - 1))
                         }
-                    }
+                    } } finally { sending?.cancel() }
                 }
                 if (quit) return ended()
             } catch (_: IOException) {
                 // The game can start after the guest connects, or restart while casting.
-                if (!open && modern) {
-                    modern = false
+                if (!open && level < services.lastIndex) {
+                    level++
                     continue
                 }
             } catch (_: SecurityException) {
@@ -205,12 +239,13 @@ internal object PlayerLink {
                 changed(null)
                 return
             }
-            modern = true
+            level = 0
             invitation(null)
             tv(null)
             changed(null)
             delay(retry)
-            retry = (retry * 2).coerceAtMost(30_000L)
+            // Soon after the host opens a game, so the guest shows its buttons and player number quickly.
+            retry = (retry * 2).coerceAtMost(5_000L)
         }
     }
 }

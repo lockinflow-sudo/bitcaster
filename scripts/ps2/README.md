@@ -33,6 +33,47 @@ offline libretro target. Do not apply it to the standalone Android emulator.
 The probe includes upstream Play!'s BSD 2-Clause notice. Check all bundled
 dependency licenses before distribution.
 
+## PS2 display regression test
+
+The libretro build waits for the graphics queue at each frame boundary while
+retaining both register buffers. It moves cached palettes to the front of the
+list without allocating a replacement node. The phone requests 60 Hz for the
+PS2 surface. Android decides which display mode to use.
+
+In interlaced frame mode, the renderer compensates a half-line shift when
+the previous field used the corresponding integer Y origin in the same
+drawing context. It leaves the emulated registers and saved states intact.
+On GPUs advertising Qualcomm noncoherent framebuffer fetch, the PS2 renderer
+uses the portable blending and depth-test paths. The S24 Ultra showed a
+black stage behind the fighters in Marvel vs. Capcom 2 with color fetch
+enabled, even when depth fetch was disabled. The portable paths and
+high-precision fragment calculations restored the ship stage.
+Test the offset calculation from the repo root with a C++17 compiler.
+
+```sh
+c++ -std=c++17 scripts/ps2/display-test.cpp -o .tmp/display-test
+.tmp/display-test
+```
+
+Check that the character grid and health bars stay still on the phone and
+on a TV. In a debug build, look for changes in the PS2 surface dimensions
+under the BitCasterPerf log tag. Check the stage background behind the fighters as well as the HUD.
+
+## Audio regression test
+
+The audio patch collects every stereo block until the next frontend frame.
+Four SPU updates per block give about 4 ms of audio at 44.1 kHz. The old 22-update
+blocks lasted about 22 ms, and a second write could replace the first before playback.
+After building the core, run this from the repo root with a host C++17 compiler
+to check ordering, delayed frames and reset at 50 and 60 Hz.
+
+```sh
+src=.tmp/play/Source
+c++ -std=c++17 -I"$src" -I"$src/ui_libretro" -I.tmp/play/deps/Framework/include \
+    scripts/ps2/audio-test.cpp "$src/ui_libretro/SH_LibreAudio.cpp" -o .tmp/audio-test
+.tmp/audio-test
+```
+
 ## Test scope
 
 On the S24 Ultra (Android 17), the core first crashed in `EmptyBlockHandler` about 80 ms

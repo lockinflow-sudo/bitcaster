@@ -66,9 +66,9 @@ class ArcadeTest {
             assertEquals(aspect, l.screen.w / l.screen.h, .01f)
             assertTrue(l.screen.w >= 380f - .01f)
             assertTrue(l.bezel.y >= 45f)
-            assertEquals(28f, l.menu.y - l.pad.bottom, .01f)
+            assertEquals(28f, l.select.y - l.pad.bottom, .01f)
             assertEquals(l.select.cx, l.pad.cx, .01f)
-            assertEquals(l.menu.cx, safe.cx, .01f)
+            assertHeader(l)
         }
     }
 
@@ -83,7 +83,7 @@ class ArcadeTest {
         assertTrue(l.screen.h >= 340f)
         assertTrue(l.pad.w >= 150f)
         assertEquals(l.pad.cx, l.select.cx, .01f)
-        assertEquals(l.menu.cx, l.start.cx, .01f)
+        assertHeader(l)
         assertEquals(l.pad.cx - l.bezel.x, l.bezel.right - l.start.cx, .01f)
     }
 
@@ -94,7 +94,7 @@ class ArcadeTest {
                 val l = checkBounds(safe, style = style, window = Box(0f, 0f, h.toFloat(), w.toFloat()))
                 assertEquals(style.shoulders.size, l.shoulders.size)
                 assertEquals(style.twinSticks, l.rightStick != null)
-                assertEquals(style.twinSticks, l.headerMenu)
+                assertHeader(l)
                 if (style.analog) {
                     assertTrue(l.stick!!.w >= 48 * minOf(1f, (safe.h - 32) / 258))
                     assertTrue(l.stick.y > l.pad.bottom)
@@ -109,12 +109,7 @@ class ArcadeTest {
                 for (shoulder in l.shoulders) assertTrue(shoulder.bottom <= minOf(l.pad.y, l.x.y))
                 assertTrue(l.shoulders[0].cx < l.bezel.x && l.shoulders[1].cx > l.bezel.right)
                 assertTrue(l.select.y > l.pad.bottom && l.start.y > l.b.bottom)
-                if (l.headerMenu) {
-                    // ••• sits in the bezel's header, left of the cast key's 50dp tap area.
-                    assertTrue(l.menu.bottom <= l.screen.y && (l.menu.right <= l.bezel.right - 50 || l.bezel.w < 168))
-                    assertTrue(l.menu.x >= l.bezel.cx)
-                    assertTrue(l.stick!!.w >= 72f || safe.h < 340)
-                } else assertTrue(l.menu.y > l.b.bottom)
+                if (style.twinSticks) assertTrue(l.stick!!.w >= 72f || safe.h < 340)
                 assertEquals(h / 2f, l.screen.cx, .01f)
             }
         }
@@ -150,7 +145,7 @@ class ArcadeTest {
                 val l = checkBounds(Box(19f, 7f, w.toFloat(), h.toFloat()), style = style)
                 assertEquals(style.shoulders.size, l.shoulders.size)
                 assertEquals(style.twinSticks, l.rightStick != null)
-                if (!style.twinSticks) assertFalse(l.headerMenu)
+                if (l.wide) assertHeader(l)
                 if (style.analog) {
                     assertTrue(l.stick!!.w > 0)
                     assertTrue(l.stick.y > l.pad.bottom)
@@ -201,6 +196,13 @@ class ArcadeTest {
         assertEquals(listOf("Lone.bin", "Other.cue", "Other.nes", "plain.bin"), games.list()!!.sorted())
         assertTrue(other.exists())
         assertEquals(emptyList<String>(), cueTracks(File(games, "Lone.bin")))
+    }
+
+    private fun assertHeader(l: PadLayout) {
+        assertTrue(l.headerMenu)
+        assertTrue(l.menu.x >= l.bezel.cx - .01f)
+        assertEquals(l.bezel.right - l.castWidth, l.menu.right, .01f)
+        assertEquals(l.screen.y, l.menu.bottom, .01f)
     }
 
     private fun checkBounds(
