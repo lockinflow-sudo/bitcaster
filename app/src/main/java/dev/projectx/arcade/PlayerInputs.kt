@@ -4,7 +4,8 @@ package dev.projectx.arcade
 internal class PlayerInputs(
     capacity: Int,
     private val button: (port: Int, key: Int, down: Boolean) -> Unit,
-    private val direction: (port: Int, x: Int, y: Int) -> Unit
+    private val direction: (port: Int, x: Int, y: Int) -> Unit,
+    private val analog: (port: Int, x: Float, y: Float, right: Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     init { require(capacity in 1..8) }
 
@@ -13,6 +14,8 @@ internal class PlayerInputs(
         val keys = mutableSetOf<Int>()
         var x = 0
         var y = 0
+        val ax = FloatArray(2)
+        val ay = FloatArray(2)
     }
 
     private val phone = State()
@@ -140,12 +143,28 @@ internal class PlayerInputs(
         return true
     }
 
+    /** Returns true when the stick changed. On P1 a held touch wins on its own stick until released. */
+    fun stick(p: Int, x: Float, y: Float, touch: Boolean = false, right: Boolean = false): Boolean {
+        val i = if (right) 1 else 0
+        val state = if (touch) phone else states[p]
+        if (state.ax[i] == x && state.ay[i] == y) return false
+        state.ax[i] = x
+        state.ay[i] = y
+        val active = if (p == 0 && (phone.ax[i] != 0f || phone.ay[i] != 0f)) phone else states[p]
+        analog(p, active.ax[i], active.ay[i], right)
+        return true
+    }
+
     private fun release(p: Int) {
+        stick(p, 0f, 0f)
+        stick(p, 0f, 0f, right = true)
         for (code in states[p].keys.toList()) key(p, code, false)
         move(p, 0, 0)
     }
 
     fun clear() {
+        stick(0, 0f, 0f, touch = true)
+        stick(0, 0f, 0f, touch = true, right = true)
         for (code in phone.keys.toList()) key(0, code, false, touch = true)
         move(0, 0, 0, touch = true)
         for (p in ports) release(p)

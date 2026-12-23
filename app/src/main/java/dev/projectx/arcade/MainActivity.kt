@@ -1,5 +1,6 @@
 package dev.projectx.arcade
 
+import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
@@ -24,7 +25,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import java.io.File
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -58,7 +61,8 @@ class MainActivity : ComponentActivity() {
         override fun onDisplayRemoved(id: Int) = showTv()
         override fun onDisplayChanged(id: Int) = showTv()
     }
-    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::importGames)
+    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importGames(it, false) }
+    private val pickPs2 = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importGames(it, true) }
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) lifecycleScope.launch {
             val used = withContext(Games.io) { runCatching { GameFolder.use(this@MainActivity, tree) } }
@@ -71,19 +75,50 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Picked, shared or opened with BitCaster. */
-    private fun importGames(uris: List<Uri>) {
+    private fun importGames(uris: List<Uri>, ps2: Boolean = false) {
         if (uris.isNotEmpty()) lifecycleScope.launch {
             // A .cue sheet comes with its .bin tracks, so several files can be picked at once.
-            val result = withContext(Games.io) {
-                runCatching {
-                    val added = uris.flatMap { Games.import(this@MainActivity, it) }
-                    val library = Games.list(this@MainActivity)
-                    added.filter { it in library } to added.any { it !in library }
+            val cancelled = AtomicBoolean()
+            var dialog: AlertDialog? = null
+            val result = try {
+                withContext(Games.io) {
+                    runCatching {
+                        var last = ""
+                        val added = uris.flatMap { uri ->
+                            if (cancelled.get()) throw java.io.InterruptedIOException()
+                            Games.import(this@MainActivity, uri, ps2) { phase, percent ->
+                                coroutineContext.ensureActive()
+                                if (cancelled.get()) throw java.io.InterruptedIOException()
+                                val message = "$phase game" + if (percent >= 0) "  ·  $percent%" else "…"
+                                if (last != message) runOnUiThread {
+                                    if (!isFinishing && !isDestroyed && !cancelled.get()) {
+                                        if (dialog == null) dialog = AlertDialog.Builder(this@MainActivity)
+                                            .setMessage(message)
+                                            .setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }
+                                            .setOnCancelListener { cancelled.set(true) }.show()
+                                        dialog?.setMessage(message)
+                                    }
+                                }
+                                last = message
+                            }
+                        }
+                        val library = Games.list(this@MainActivity)
+                        added.filter { it in library } to added.any { it !in library }
+                    }
                 }
+            } finally {
+                dialog?.dismiss()
             }
             result.exceptionOrNull()?.let {
-                toast(if (it is ImportTooLarge) "That ZIP is too large. Try adding fewer games at once."
-                    else "Couldn’t read that file. Nothing was added.")
+                refresh()
+                toast(when {
+                    cancelled.get() -> "Import cancelled."
+                    it is ImportTooLarge -> "That file is too large to import."
+                    it is java.nio.file.FileAlreadyExistsException -> "A game with that name already exists."
+                    it is InvalidPs2Image -> "Choose a PS2 ISO, CHD, CSO or homebrew ELF."
+                    it is InvalidPspImage -> "Choose a PSP game ISO or a CSO v1 file."
+                    else -> "Couldn’t import that file. Check the file and free space."
+                })
                 return@launch
             }
             val (games, tracks) = result.getOrThrow()
@@ -97,7 +132,8 @@ class MainActivity : ComponentActivity() {
                 missing != null -> toast("Also add the .bin files for ${missing.nameWithoutExtension}.")
                 games.isEmpty() && tracks -> toast("Added the disc tracks.")
                 else -> when (games.size) {
-                    0 -> toast("Pick a .nes, .gb, .gbc, .gba, .sfc, .smc, .cue, .bin, .chd, .pbp or .zip file.")
+                    0 -> toast(if (ps2) "Choose a PS2 .iso, .chd, .cso or .elf file." else if (BuildConfig.PSP) "For PSP, pick an .iso or .cso directly."
+                        else "Pick a .nes, .gb, .gbc, .gba, .sfc, .smc, .cue, .bin, .chd, .pbp or .zip file.")
                     1 -> play(games.first())
                     else -> toast("Added ${games.size} games")
                 }
@@ -110,7 +146,10 @@ class MainActivity : ComponentActivity() {
         if (GameFolder.uri(this) == null) return
         lifecycleScope.launch {
             val scan = withContext(Games.io) { GameFolder.scan(this@MainActivity) } ?: return@launch
-            val games = scan.added.filter { it.name !in tracksIn(scan.added) }
+            val games = withContext(Games.io) {
+                val tracks = tracksIn(scan.added)
+                scan.added.filter { it.name !in tracks }
+            }
             if (scan.added.isNotEmpty()) refresh()
             when {
                 scan.lost -> toast("BitCaster can no longer open your games folder. Choose it again in + Add.")
@@ -159,7 +198,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Skins.load(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        filter = Console.entries.find { it.name == savedInstanceState?.getString("filter") }
+        filter = Console.entries.find { it.available && it.name == savedInstanceState?.getString("filter") }
         searching = savedInstanceState?.getBoolean("searching") == true
         val root = FrameLayout(this)
         val resin = Resin(this).also { board = it }
@@ -356,7 +395,7 @@ class MainActivity : ComponentActivity() {
                 addView(hardwareKey("+  Add game", true).apply { tap { addOptions() } }, MATCH_PARENT, dp(54))
                 addView(hardwareKey("Use this device as a gamepad").apply { tap { useAsController() } },
                     LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
-                addView(label(".nes   .gb   .gbc   .gba   .sfc   .chd   .cue   .zip", 14f, muted).apply {
+                addView(label(if (BuildConfig.PS2) "Cartridges, discs, PS2 homebrew and ZIPs" else if (BuildConfig.PSP) ".nes   .gb   .gba   .sfc   .chd   .iso   .cso   .zip" else ".nes   .gb   .gbc   .gba   .sfc   .chd   .cue   .zip", 14f, muted).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(14), 0, 0)
                 })
@@ -560,7 +599,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    private fun chooseFile() = pick.launch(arrayOf("*/*"))
+    private fun chooseFile() {
+        val types = arrayOf("*/*")
+        if (!BuildConfig.PS2) return pick.launch(types)
+        AlertDialog.Builder(this).setTitle("Add games")
+            .setItems(arrayOf("PlayStation 2  ·  ISO, CHD, CSO, ELF", "Other systems")) { _, which ->
+                (if (which == 0) pickPs2 else pick).launch(types)
+            }.show()
+    }
     private fun play(game: File, resume: Boolean = false) {
         if (searching) {
             filter = null

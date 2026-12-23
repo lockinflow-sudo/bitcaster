@@ -44,6 +44,13 @@ class GameFolderTest {
         assertTrue(FolderRecord(file).isNew(game))
     }
 
+    @Test fun optionalImagesAreOnlyScannedWhenSupported() {
+        assertEquals(BuildConfig.PSP, FolderEntry.wanted("Game.iso"))
+        assertEquals(BuildConfig.PSP, FolderEntry.wanted("Game.CSO"))
+        assertEquals(BuildConfig.PS2, FolderEntry.wanted("Homebrew.elf"))
+        assertTrue(FolderEntry.wanted("Original.chd"))
+    }
+
     @Test fun onlyGamesAndZipsAreWanted() {
         for (name in listOf("One.nes", "Two.GBA", "Disc.cue", "Track 1.bin", "Pack.zip", "Pack.ZIP")) {
             assertTrue(name, FolderEntry.wanted(name))

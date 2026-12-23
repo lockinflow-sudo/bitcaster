@@ -23,8 +23,15 @@ enum class PadStyle(
     SNES(listOf("X", "A", "B", "Y"), listOf("L", "R")),
     /** The labels name shapes that are drawn, not written. */
     PLAYSTATION(listOf("△", "○", "✕", "□"), listOf("L1", "R1", "L2", "R2")),
+    PSP(PLAYSTATION.faces, SNES.shoulders),
+    PS2(PLAYSTATION.faces, PLAYSTATION.shoulders),
     // Linked Play sends the ordinal to the guest phone, so new styles go last.
     GBA(listOf("", "A", "B", ""), listOf("L", "R"));
+
+    val analog get() = this == PSP || twinSticks
+
+    /** Two sticks, like a DualShock. Games that don't read them ignore them. */
+    val twinSticks get() = this == PLAYSTATION || this == PS2
 
     /** Four face buttons in a diamond. Otherwise A and B on a slope. */
     val diamond get() = faces[0].isNotEmpty()
@@ -37,8 +44,14 @@ data class PadLayout(
     val x: Box? = null, val y: Box? = null,
     /** L, R, then L2, R2. */
     val shoulders: List<Box> = emptyList(),
+    val stick: Box? = null, val rightStick: Box? = null,
+    /** ••• is a small round key in the bezel's header, left of the cast key, instead of a lever. */
+    val headerMenu: Boolean = false,
 ) {
-    val controls = listOf(pad, b, a, select, start, menu) + listOfNotNull(x, y) + shoulders
+    val controls = listOf(pad, b, a, select, start, menu) + listOfNotNull(x, y, stick, rightStick) + shoulders
+
+    // On narrow bezels share the right half between ••• and Cast.
+    val castWidth get() = min(50f, bezel.w * (50f / 168f))
 
     /** Covers the host badges up to the centre logo, extending above the rim for easier taps. */
     fun playerArea(guests: Int): Box {
@@ -54,9 +67,9 @@ data class PadLayout(
          * status bar and gesture bar keep free, inside the shell's rim.
          *
          * Portrait: the screen spans the width at the game's own shape. The d-pad and A/B share one row with
-         * SELECT · ••• · START just below, each lever under its own control; that group is centred in the
+         * SELECT and START just below, each lever under its own control; that group is centred in the
          * height left under the screen. Landscape: the screen fills the height in the middle of the window, and
-         * the two columns mirror each other (••• opposite the speaker, SELECT under the d-pad, START under A/B).
+         * the two columns mirror each other (SELECT under the d-pad, START under A/B).
          * A camera cutout on one side is matched on the other, so nothing sits off centre.
          */
         fun fit(
@@ -94,8 +107,11 @@ data class PadLayout(
              * thumb between two presses both.
              */
             fun diamond(cx: Float, cy: Float, size: Float): List<Box> {
-                val key = minOf(72 * s, (size - 20 * s) / 2.4142f)
-                val off = (key + 14 * s) / 1.4142f
+                val compact = style.twinSticks && size < 136 * s
+                // A short phone keeps some of the gap and gives up a little key size for it.
+                val gap = if (compact) 8 * s else 14 * s
+                val key = minOf(72 * s, (size - gap * 1.4142f) / 2.4142f)
+                val off = (key + gap) / 1.4142f
                 return listOf(centered(cx, cy - off, key, key), centered(cx + off, cy, key, key),
                     centered(cx, cy + off, key, key), centered(cx - off, cy, key, key))
             }
@@ -109,7 +125,46 @@ data class PadLayout(
             /** Left and right shoulder rows in the order L, R, L2, R2. */
             fun pairs(left: List<Box>, right: List<Box>) = left.indices.flatMap { listOf(left[it], right[it]) }
 
+            /**
+             * All pads put ••• in the bezel's header, just left of the cast key's tap area. In portrait a
+             * tiny split screen window may squeeze controls up into the header; then ••• stays where it was.
+             * Landscape always has room: its controls sit beside the bezel.
+             */
+            fun PadLayout.menuInHeader(): PadLayout {
+                val width = min(34f, bezel.w / 2 - castWidth)
+                val key = Box(bezel.right - castWidth - width, bezel.y - 10, width, screen.y - bezel.y + 10)
+                val clear = wide || (controls - menu).none {
+                    it.x < key.right && key.x < it.right && it.y < key.bottom && key.y < it.bottom
+                }
+                return if (clear) copy(headerMenu = true, menu = key) else this
+            }
+
+            // The nub shares the left column with the D-pad, including in split screen.
+            fun PadLayout.withStick(room: Float): PadLayout {
+                if (!style.analog) return this
+                if (style.twinSticks) {
+                    val space = if (wide) room + 12 * s else room
+                    val diameter = minOf(62 * s, space * .34f, max(48 * s, space - 158 * s))
+                    val size = min(pad.w, space - diameter - 8 * s)
+                    val cy = pad.cy - (diameter + 8 * s) / 2
+                    val stickY = cy + (size + diameter) / 2 + 8 * s
+                    val (north, east, south, west) = diamond(b.cx, cy, size)
+                    return copy(pad = centered(pad.cx, cy, size, size), x = north, a = east, b = south, y = west,
+                        stick = centered(pad.cx, stickY, diameter, diameter),
+                        rightStick = centered(b.cx, stickY, diameter, diameter))
+                }
+                // Landscape has space to the left of SELECT for the bottom of the nub.
+                val extra = if (wide) leverH else 0f
+                val diameter = min(68 * s, (room + extra) * .39f)
+                val size = min(pad.w, room + extra - diameter - 10 * s)
+                val top = pad.cy + (extra - size - diameter - 10 * s) / 2
+                val nubX = if (wide) pad.cx - 38 * s else pad.cx
+                return copy(pad = centered(pad.cx, top + size / 2, size, size),
+                    stick = centered(nubX, top + size + 10 * s + diameter / 2, diameter, diameter))
+            }
+
             if (wide) {
+                val header = Box(0f, 0f, 0f, 0f)
                 val tall = h - 2 * (leverH + 10 * s)
                 // The screen comes first: the columns give up size, down to a 150dp d-pad, to keep its shape.
                 // Each column keeps 16dp around its controls so their rings clear the bezel and the rim. A tablet
@@ -134,22 +189,46 @@ data class PadLayout(
                 val pad = centered(left, cy, d, d)
                 val a = centered(right + offset, cy - key * buttonRise, key, key)
                 val b = centered(right - offset, cy + key * buttonRise, key, key)
+                if (style.twinSticks) {
+                    // Like a DualShock: shoulders along the top, the d-pad and face keys at full size with the
+                    // sticks below them toward the screen, and small SELECT and START in the outer corners.
+                    val top = y + leverH + 8 * s
+                    val room = (y + h - top).coerceAtLeast(1f)
+                    val diameter = minOf(92 * s, side * .46f, room * .32f)
+                    val size = minOf(150 * s, side - margin, room - diameter - 16 * s).coerceAtLeast(1f)
+                    val groupTop = top + (room - size - 16 * s - diameter).coerceAtLeast(0f) / 2
+                    val keysY = groupTop + size / 2
+                    val stickY = groupTop + size + 16 * s + diameter / 2
+                    // Toward the screen, but with a gap before the bezel.
+                    val inward = min(52 * s, side / 2 - diameter / 2 - 10 * s).coerceAtLeast(0f)
+                    val smallW = 58 * s
+                    val smallH = 40 * s
+                    // Out to the corners, but 16dp clear of the safe area on both sides so they stay mirrored.
+                    val corner = minOf(56 * s, side / 2 - smallW / 2, left - safe.x - 16f - smallW / 2,
+                        safe.right - 16f - right - smallW / 2).coerceAtLeast(0f)
+                    val row = y + h - smallH / 2
+                    val (north, east, south, west) = diamond(right, keysY, size)
+                    return PadLayout(true, screen, bezel, centered(left, keysY, size, size), south, east,
+                        centered(left - corner, row, smallW, smallH), centered(right + corner, row, smallW, smallH),
+                        menu = header, x = north, y = west,
+                        shoulders = pairs(shoulders(left, y + leverH / 2, side - margin, 1),
+                            shoulders(right, y + leverH / 2, side - margin, -1)),
+                        stick = centered(left + inward, stickY, diameter, diameter),
+                        rightStick = centered(right - inward, stickY, diameter, diameter)).menuInHeader()
+                }
                 if (style.shoulders.isNotEmpty()) {
-                    // Shoulders along the top. SELECT and START move inward, and ••• takes the outer corner.
+                    // Shoulders along the top. SELECT and START stay inward to clear the nub.
                     val faces = if (style.diamond) diamond(right, cy, d) else null
                     val row = y + h - leverH / 2
                     val shift = 43 * s
-                    // ••• stays clear of a cutout on its side.
-                    val menuX = min(right + shift, safe.right - 16f - 38 * s)
                     return PadLayout(true, screen, bezel, pad, faces?.get(2) ?: b, faces?.get(1) ?: a,
                         centered(left + shift, row, leverW, leverH), centered(right - shift, row, leverW, leverH),
-                        centered(menuX, row, 76 * s, leverH), faces?.get(0), faces?.get(3),
-                        pairs(shoulders(left, y + leverH / 2, d, 1), shoulders(right, y + leverH / 2, d, -1)))
+                        header, faces?.get(0), faces?.get(3),
+                        pairs(shoulders(left, y + leverH / 2, d, 1), shoulders(right, y + leverH / 2, d, -1))).withStick(tall).menuInHeader()
                 }
                 val select = centered(left, y + h - leverH / 2, leverW, leverH)
                 val start = centered(right, y + h - leverH / 2, leverW, leverH)
-                val menu = centered(right, y + leverH / 2, 76 * s, leverH)
-                return PadLayout(true, screen, bezel, pad, b, a, select, start, menu)
+                return PadLayout(true, screen, bezel, pad, b, a, select, start, header).menuInHeader()
             }
 
             // Outer margin keeps the key rings off the shell's rim; the middle gap keeps B off the d-pad ring.
@@ -193,9 +272,9 @@ data class PadLayout(
                 val faces = if (style.diamond) diamond(bankX, cy, bank) else null
                 val shoulderY = cy - row / 2 - 12 * s - leverH / 2
                 return PadLayout(false, screen, bezel, pad, faces?.get(2) ?: b, faces?.get(1) ?: a, select, start, menu,
-                    faces?.get(0), faces?.get(3), pairs(shoulders(padX, shoulderY, d, 1), shoulders(bankX, shoulderY, bank, -1)))
+                    faces?.get(0), faces?.get(3), pairs(shoulders(padX, shoulderY, d, 1), shoulders(bankX, shoulderY, bank, -1))).withStick(d).menuInHeader()
             }
-            return PadLayout(false, screen, bezel, pad, b, a, select, start, menu)
+            return PadLayout(false, screen, bezel, pad, b, a, select, start, menu).menuInHeader()
         }
     }
 }

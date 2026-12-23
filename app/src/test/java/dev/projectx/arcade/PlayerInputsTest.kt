@@ -11,6 +11,28 @@ class PlayerInputsTest {
         { p, x, y -> log.add("$p move $x $y") })
     private val pads = (1..9).map { PlayerInputs.Pad(it, "pad$it", "Same model") }
 
+    @Test fun analogTouchOverridesPhysicalStickAndDisconnectCentersIt() {
+        val players = PlayerInputs(1, { _, _, _ -> }, { _, _, _ -> }) { _, x, y, _ -> log.add("$x $y") }
+        players.assign(0, pads.first())
+        players.stick(0, .5f, 0f)
+        players.stick(0, 0f, -1f, touch = true)
+        players.stick(0, 0f, 0f, touch = true)
+        players.update(emptyList())
+        assertEquals(listOf("0.5 0.0", "0.0 -1.0", "0.5 0.0", "0.0 0.0"), log)
+    }
+
+    @Test fun secondPlayersSticksGoToTheirPortAndCenterWhenTheyLeave() {
+        val players = PlayerInputs(2, { _, _, _ -> }, { _, _, _ -> }) { p, x, _, right -> log.add("$p $right $x") }
+        players.assign(0, pads[0])
+        players.assign(1, pads[1])
+        players.stick(1, .5f, 0f)
+        players.stick(1, -.25f, 0f, right = true)
+        // The phone's touch sticks are P1's only.
+        players.stick(0, 1f, 0f, touch = true)
+        players.update(listOf(pads[0]))
+        assertEquals(listOf("1 false 0.5", "1 true -0.25", "0 false 1.0", "1 false 0.0", "1 true 0.0"), log)
+    }
+
     @Test fun hostBadgesKeepPlayerNumbersWhenAControllerLeaves() {
         assertTrue(guestBadges(listOf("Solo pad")).isEmpty())
         assertEquals(listOf(Player.P2), guestBadges(listOf(null, "Phone", null, null)))

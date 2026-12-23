@@ -11,6 +11,8 @@ internal class LibraryGame(val files: GameFiles) {
         Console.SNES -> "SNES"
         Console.PLAYSTATION -> "PS1"
         Console.GBA -> "GBA"
+        Console.PSP -> "PSP"
+        Console.PS2 -> "PS2"
     }
     val lastPlayed = if (files.auto.isFile) files.auto.lastModified() else 0L
     val saved get() = lastPlayed > 0L

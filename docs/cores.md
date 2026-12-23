@@ -1,6 +1,6 @@
 # Emulator cores
 
-BitCaster runs games with five libretro cores. They aren't stored in the repo. `scripts/fetch-cores.sh` downloads them from our `cores-3` release and checks them against [cores.sha256](../scripts/cores.sha256).
+BitCaster runs games with five libretro cores. They aren't stored in the repo. `scripts/fetch-cores.sh` downloads mGBA from the libretro buildbot and the other four from our `cores-2` release. It checks all five against [cores.sha256](../scripts/cores.sha256).
 
 | Core | Plays | Source | License |
 | --- | --- | --- | --- |
@@ -11,6 +11,16 @@ BitCaster runs games with five libretro cores. They aren't stored in the repo. `
 | PCSX ReARMed r26 | PlayStation | [pcsx_rearmed at `e18c574`](https://github.com/libretro/pcsx_rearmed/tree/e18c57469424764a191275868fa292da5899cb42) | GPL-2.0 |
 
 The files are unmodified builds from the [libretro buildbot](https://buildbot.libretro.com/nightly/android/latest/), renamed with a `lib` prefix so Android installs them. The commits above come from the version text inside each file. BitCaster loads them through [LibretroDroid 0.14.0](https://github.com/Swordfish90/LibretroDroid/tree/0.14.0), which is GPL-3.0.
+
+## Optional custom cores
+
+For a trimmed ARM64 build, run `scripts/build-cores.sh` and add `-PcustomCores` to Gradle.
+This selects the five locally built cores and the LibretroDroid build with both
+state and SRAM ownership fixes. It can be combined with `-Ppsp` and `-Pps2`.
+
+## Optional PSP edition
+
+[Build the arm64 PSP edition](psp-plan.md#building) with `scripts/build-psp.sh` and `-Ppsp`. It builds [PPSSPP at 161d8cf](https://github.com/hrydgard/ppsspp/tree/161d8cfd7f0f7b5327a786b1db1f9cd28ab36866) (GPL-2.0 or later) and the native part of [LibretroDroid at 8835c30](https://github.com/Swordfish90/LibretroDroid/tree/8835c3098514390a271e36983957f7bb5f40abf1) with [local patches](../scripts/psp/). The build generates PSP license text and offline assets alongside the libraries. Keep generated files out of Git.
 
 ## Snes9x is non-commercial
 
@@ -44,3 +54,20 @@ mGBA has a built-in replacement BIOS, so GBA games run without one. BitCaster do
 ## PlayStation BIOS
 
 PCSX ReARMed has a built-in replacement BIOS, so PlayStation games run without one. A few games need a real BIOS. BitCaster doesn't come with one and never downloads one. It's copyrighted, so it has to be copied from a console you own.
+
+## Optional PlayStation 2 edition
+
+Build the [Play! libretro core](../scripts/ps2/README.md) after fetching the standard cores.
+The Android build uses JDK 21, SDK 36 and NDK 29.0.14206865. On Linux, run
+
+```sh
+scripts/build-ps2.sh arm64-v8a
+./gradlew -Pps2 :app:assembleDebug
+```
+
+For an x86_64 emulator, run `scripts/build-ps2.sh x86_64` and use both
+`-Pps2 -Pemulator`. That APK contains x86_64 libraries only. To include PSP on
+ARM64, also run the PSP build script and pass `-Ppsp -Pps2` to Gradle.
+The PS2 build reuses the LibretroDroid state buffer fix, includes Play!'s
+BSD 2-Clause notice and needs no external BIOS. Keep generated cores in
+`.tmp/`. The standard APK excludes Play! and its license asset.

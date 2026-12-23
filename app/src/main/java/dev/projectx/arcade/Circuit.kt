@@ -218,8 +218,8 @@ internal class Circuit(private var canvas: Canvas? = null) {
         box(10f, 10f, w - 20, h - 20, maxOf(corner - 10, 8f), t(0x7d0b0729), 3f)
         val k = Shell.screw(corner)
         for (x in listOf(k, w - k)) for (y in listOf(k, h - k)) bolt(x, y)
-        // Landscape: a speaker grille faces the ••• key across the screen. Shoulder keys take its place.
-        if (layout != null && layout.wide && layout.shoulders.isEmpty()) at(layout.select.cx, layout.menu.cy) {
+        // Landscape: the speaker grille sits above the d-pad. Shoulder keys take its place.
+        if (layout != null && layout.wide && layout.shoulders.isEmpty()) at(layout.select.cx, 2 * layout.pad.cy - layout.select.cy) {
             for (i in -3..3) {
                 val width = 46f - kotlin.math.abs(i) * 9
                 box(-width / 2, i * 7f - 2.2f, width, 4.4f, 2.2f, t(0xff100a23))
@@ -261,7 +261,7 @@ internal class Circuit(private var canvas: Canvas? = null) {
                 label(guest.name, 18f + (index + 1) * step, 0f, 10f, guest.ink.toLong(), true)
             }
         }
-        if (!remote) at(b.right - 25, (s.y + b.y) / 2, min(1f, b.w / 208f)) {
+        if (!remote) at(b.right - l.castWidth / 2, (s.y + b.y) / 2, min(1f, b.w / 208f)) {
             cast(0f, 0f, 17f, casting, 0xaaeeeeee)
         }
     }

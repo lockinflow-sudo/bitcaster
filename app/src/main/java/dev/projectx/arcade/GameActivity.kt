@@ -39,6 +39,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     private val casting = MutableStateFlow<PlayerLink.Cast?>(null)
     private var tv: TvScreen? = null
     private val tvPrefs by lazy { getSharedPreferences("tv", MODE_PRIVATE) }
+    private lateinit var console: Console
+    private val picture get() = TvPicture.entries.firstOrNull {
+        it.name == tvPrefs.getString("picture.$console", null)
+    } ?: TvPicture.ORIGINAL
+    private val smooth get() = tvPrefs.getBoolean("smooth.$console", false)
+    private val pspScale get() = tvPrefs.getInt("pspScale", 1).coerceIn(1, 4)
     private val tvHeight get() = if (tvPrefs.getBoolean("performance", false)) 720 else 1080
     private var phoneChosen = false
     private var resumed = false
@@ -102,11 +108,11 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
         playerLink = lifecycleScope.launch {
-            PlayerLink.host(adapter, seats, style, casting) { peer, online ->
+            PlayerLink.host(adapter, seats, style, casting, { peer, online ->
                 if (online) peers.add(peer) else peers.remove(peer)
                 if (sharing != null && sharing !== guestPhone()) stopVideo()
                 if (resumed && !isDestroyed) multiplayer?.let { renderPlayers(it) }
-            }
+            }) { peer, sticks -> guestSticks(peer, sticks) }
         }
     }
 
@@ -155,20 +161,31 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         super.onCreate(savedInstanceState)
         Skins.load(this)
         val game = File(intent.getStringExtra(EXTRA_GAME) ?: run { finish(); return })
-        val console = Console.forFile(game) ?: run { finish(); return }
+        console = Console.forFile(game) ?: run { finish(); return }
+        if (!console.available) { finish(); return }
+        val psp = console == Console.PSP
+        if (console.hardware && getSystemService(android.app.ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion < 0x30000) {
+            toast("${console.label} needs OpenGL ES 3.")
+            finish()
+            return
+        }
         files = Games.files(this, game)
         style = console.style
         rotate()
         // LibretroDroid 0.14 has exactly four native pad states. NES uses all four with the Four Score.
         val ports = when (console) {
             Console.NES -> 4
-            Console.SNES, Console.PLAYSTATION -> 2
+            Console.SNES, Console.PLAYSTATION, Console.PS2 -> 2
             else -> 1
         }
         players = PlayerInputs(ports, { port, code, down ->
             core.view.sendKeyEvent(if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, port)
         }, { port, x, y ->
             core.view.sendMotionEvent(GLRetroView.MOTION_SOURCE_DPAD, x.toFloat(), y.toFloat(), port)
+        }, { port, x, y, right ->
+            val source = if (right) GLRetroView.MOTION_SOURCE_ANALOG_RIGHT else GLRetroView.MOTION_SOURCE_ANALOG_LEFT
+            core.view.sendMotionEvent(source, x, y, port)
+            if (port == 0 && (x != 0f || y != 0f)) monitor?.input()
         })
         if (savedInstanceState != null) {
             val connected = input.gamepads()
@@ -192,13 +209,15 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         onBackPressedDispatcher.addCallback(this) { onMenu() }
 
         lifecycleScope.launch {
-            val ram = withContext(Games.io) {
+            val setup = withContext(Games.io) {
                 runCatching {
                     files.migrate(Games.list(this@GameActivity))
-                    files.sram.takeIf(File::isFile)?.readBytes()
+                    val system = if (psp) pspSystem(this@GameActivity) else Games.system(this@GameActivity)
+                    system.absolutePath to if (console.hardware) null else files.sram.takeIf(File::isFile)?.readBytes()
                 }
             }
-            if (ram.isFailure) {
+            if (setup.isFailure) {
+                android.util.Log.e("BitCaster", "Game setup failed", setup.exceptionOrNull())
                 toast("Couldn’t open game saves.")
                 finish()
                 return@launch
@@ -215,16 +234,39 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             val view = GLRetroView(tv?.context ?: this@GameActivity, GLRetroViewData(this@GameActivity).apply {
                 coreFilePath = console.core
                 gameFilePath = game.absolutePath
-                systemDirectory = Games.system(this@GameActivity).absolutePath
+                systemDirectory = setup.getOrThrow().first
                 savesDirectory = Games.saves(this@GameActivity).absolutePath
-                saveRAMState = ram.getOrNull()
-                shader = ShaderConfig.Sharp
+                saveRAMState = setup.getOrThrow().second
+                shader = if (tv != null && smooth) ShaderConfig.Default else ShaderConfig.Sharp
                 // The core crops the side borders by default, and some games draw their HUD there.
                 if (console == Console.PLAYSTATION) variables = arrayOf(Variable("pcsx_rearmed_show_overscan", "auto"))
+                if (psp) variables = arrayOf(
+                    Variable("ppsspp_backend", "opengl"),
+                    Variable("ppsspp_cpu_core", "JIT"),
+                    Variable("ppsspp_fast_memory", "disabled"),
+                    Variable("ppsspp_internal_resolution", pspResolution(if (tv != null) pspScale else 1)),
+                    Variable("ppsspp_texture_scaling_level", "disabled"),
+                    Variable("ppsspp_frameskip", "disabled"),
+                    Variable("ppsspp_auto_frameskip", "disabled"),
+                    Variable("ppsspp_software_rendering", "disabled"),
+                )
                 rumbleEventsEnabled = feedback.available
                 // Give the audio buffer more headroom during casting.
                 preferLowLatencyAudio = tv == null
             })
+            if (console == Console.PS2) {
+                // Play! reports 60 fps. TV surfaces already request their own display rate.
+                view.holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) = Unit
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                        if (tv == null && Build.VERSION.SDK_INT >= 30 && holder.surface.isValid) {
+                            runCatching { holder.surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
+                        }
+                        if (BuildConfig.DEBUG) android.util.Log.d("BitCasterPerf", "PS2 surface ${width}x$height")
+                    }
+                })
+            }
             core = Session(view, files)
             val player = Player.P1
             monitor = tv?.let { LinkMonitor(this@GameActivity, player, game.nameWithoutExtension, it.display.name, sessionStart) }
@@ -244,6 +286,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             }
             launch(start = CoroutineStart.UNDISPATCHED) {
                 view.getGLRetroEvents().first { it is GLRetroView.GLRetroEvents.FrameRendered }
+                // Before restoring, so a saved state comes back with the same pad plugged in.
+                if (console == Console.PLAYSTATION) core.dualShock()
                 if (!core.start(intent.getBooleanExtra(EXTRA_CONTINUE, false) || savedInstanceState != null)) {
                     toast("Couldn’t restore progress.")
                 }
@@ -254,13 +298,13 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 }
                 syncPlayback()
                 recheck()
-                while (isActive) {
+                while (isActive && console.recoveryIntervalMs > 0) {
                     delay(console.recoveryIntervalMs)
                     if (playing) core.refresh()
                 }
             }
             setContentView(pad)
-            tv?.attachGame(view, tvHeight)
+            tv?.attachGame(view, tvHeight, console.aspect, picture)
             syncPlayback()
             displays.registerDisplayListener(listener, main)
             touchBrightness()
@@ -370,13 +414,14 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         }
     }
 
-    private fun switchDisplay() = action {
+    private fun switchDisplay(newPspScale: Int? = null) = action {
         val lost = tv?.let { !it.isShowing || !Tv.isTv(it.display) } == true
-        if (core.ready && !core.save(files.handoff, allowFallback = true) && !lost) {
+        if (core.ready && !core.save(files.handoff, allowFallback = lost || !core.hardware) && !lost) {
             phoneChosen = tv == null
             toast("Couldn’t save progress. Try again.")
             return@action
         }
+        if (newPspScale != null) tvPrefs.edit().putInt("pspScale", newPspScale).apply()
         leaving = true
         recreate()
     }
@@ -413,7 +458,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         paused = true
         syncPlayback()
         // Systems with a long recovery interval would otherwise resume from an old snapshot.
-        if ((Console.forFile(files.game)?.recoveryIntervalMs ?: 0L) > 3_000L) lifecycleScope.launch { core.refresh() }
+        if (style.diamond || console == Console.GBA) lifecycleScope.launch { core.refresh() }
         show()
     }
 
@@ -425,6 +470,56 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private var sheetHasTv = false
+    private fun showTvRendering() {
+        val activity = this
+        sheet = Sheet(this, "TV rendering", "Picture and graphics are saved for ${console.label}. Lower the output limit for all games if the TV stutters.").apply {
+            setOnCancelListener { showPause() }
+            option("Picture · ${picture.label}") {
+                sheet = Sheet(activity, "TV picture", "Full screen stretches the picture. Zoom keeps proportions but can cut off scores and menus.").apply {
+                    setOnCancelListener { showTvRendering() }
+                    for (mode in TvPicture.entries) {
+                        option(mode.label, if (mode == picture) mint else android.graphics.Color.WHITE) {
+                            tvPrefs.edit().putString("picture.$console", mode.name).apply()
+                            tv?.resizeGame(tvHeight, mode)
+                            showTvRendering()
+                        }
+                    }
+                }.also { it.show() }
+            }
+            if (console == Console.PSP) {
+                option("PSP resolution · ${pspScale}×") {
+                    sheet = Sheet(activity, "PSP resolution", "Higher settings use more power and may slow play. While casting, changing this saves and reloads the game.").apply {
+                        setOnCancelListener { showTvRendering() }
+                        for (scale in 1..4) {
+                            option("${scale}× · ${pspResolution(scale)}", if (scale == pspScale) mint else android.graphics.Color.WHITE) {
+                                if (scale == pspScale) showTvRendering()
+                                else if (tv == null) {
+                                    tvPrefs.edit().putInt("pspScale", scale).apply()
+                                    showTvRendering()
+                                } else switchDisplay(scale)
+                            }
+                        }
+                    }.also { it.show() }
+                }
+            } else if (!console.hardware) {
+                option("Smoothing · ${if (smooth) "On" else "Off"}") {
+                    val enable = !smooth
+                    tvPrefs.edit().putBoolean("smooth.$console", enable).apply()
+                    if (tv != null) core.setSmoothing(enable)
+                    showTvRendering()
+                }
+            }
+            fun select(height: Int) {
+                tvPrefs.edit().putBoolean("performance", height == 720).apply()
+                tv?.resizeGame(height)
+                showPause()
+            }
+            option("1080p · Balanced") { select(1080) }
+            option("720p · Performance") { select(720) }
+            option("Back") { showPause() }
+        }.also { it.show() }
+    }
+
     private fun showPause() {
         val connected = Tv.find(this)
         sheetHasTv = connected != null
@@ -446,21 +541,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     resumeGame()
                 } else switchDisplay()
             }
-            option("TV rendering · ${tvHeight}p") {
-                sheet = Sheet(this@GameActivity, "TV rendering", "Choose a maximum resolution. Lower it if the TV stutters.").apply {
-                    setOnCancelListener { showPause() }
-                    fun select(height: Int) {
-                        tvPrefs.edit().putBoolean("performance", height == 720).apply()
-                        tv?.resizeGame(height)
-                        showPause()
-                    }
-                    option("1080p · Balanced") { select(1080) }
-                    option("720p · Performance") { select(720) }
-                }.also { it.show() }
-            }
+            option("TV rendering · ${tvHeight}p") { showTvRendering() }
             if (connected != null) option("Stop casting") {
                 action {
-                    if (core.save(files.auto, allowFallback = true)) {
+                    if (core.save(files.auto, allowFallback = !core.hardware)) {
                         Tv.stop(this@GameActivity, connected)
                     } else toast("Couldn’t save. Try again.")
                 }
@@ -476,7 +560,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             option("Restart game") { confirmRestart() }
             option("Exit to games", danger) {
                 action {
-                    if (core.save(files.auto, allowFallback = true)) {
+                    if (core.save(files.auto, allowFallback = !core.hardware)) {
                         leaving = true
                         finish()
                     } else {
@@ -821,6 +905,22 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         }, 5000)
     }
 
+    override fun onStick(x: Float, y: Float, right: Boolean) { players.stick(0, x, y, touch = true, right = right) }
+
+    /** A guest phone's sticks, sent over the player link. They go to the seat its gamepad has. */
+    private fun guestSticks(peer: PlayerLink.Peer, sticks: PlayerLink.Sticks) {
+        if (!::players.isInitialized || !::core.isInitialized) return
+        val port = players.ports.singleOrNull { players.pad(it)?.name == peer.name } ?: return
+        if (!style.analog || !playing) {
+            players.stick(port, 0f, 0f)
+            players.stick(port, 0f, 0f, right = true)
+            return
+        }
+        fun axis(v: Int) = v.coerceIn(-127, 127) / 127f
+        players.stick(port, axis(sticks.lx), axis(sticks.ly))
+        if (style.twinSticks) players.stick(port, axis(sticks.rx), axis(sticks.ry), right = true)
+    }
+
     override fun onDpad(x: Int, y: Int) {
         players.move(0, x, y, touch = true)
     }
@@ -876,8 +976,27 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         if (port < 0 || !event.isFromSource(InputDevice.SOURCE_JOYSTICK))
             return super.dispatchGenericMotionEvent(event)
         if (playing && ::core.isInitialized) {
-            val x = event.direction(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_X)
-            val y = event.direction(MotionEvent.AXIS_HAT_Y, MotionEvent.AXIS_Y)
+            // A guest phone's gamepad sends its d-pad on X and Y. Its sticks come over the player link.
+            val name = players.pad(port)?.name
+            val sticks = style.analog && peers.none { it.name == name }
+            fun analog(xAxis: Int, yAxis: Int, right: Boolean) {
+                val ax = event.getAxisValue(xAxis)
+                val ay = event.getAxisValue(yAxis)
+                val length = kotlin.math.hypot(ax, ay)
+                val flat = event.device?.getMotionRange(xAxis, event.source)?.flat ?: 0f
+                val scale = if (length <= maxOf(.12f, flat)) 0f else 1 / maxOf(1f, length)
+                players.stick(port, ax * scale, ay * scale, right = right)
+            }
+            if (sticks) analog(MotionEvent.AXIS_X, MotionEvent.AXIS_Y, false)
+            if (sticks && style.twinSticks) {
+                if (event.device?.getMotionRange(MotionEvent.AXIS_Z, event.source) != null)
+                    analog(MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, true)
+                else analog(MotionEvent.AXIS_RX, MotionEvent.AXIS_RY, true)
+            }
+            val x = if (sticks) event.getAxisValue(MotionEvent.AXIS_HAT_X).toInt()
+                else event.direction(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_X)
+            val y = if (sticks) event.getAxisValue(MotionEvent.AXIS_HAT_Y).toInt()
+                else event.direction(MotionEvent.AXIS_HAT_Y, MotionEvent.AXIS_Y)
             if (players.move(port, x, y) && (x != 0 || y != 0) && port == 0) monitor?.input()
         }
         return true

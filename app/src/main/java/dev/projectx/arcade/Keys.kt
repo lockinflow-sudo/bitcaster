@@ -95,6 +95,17 @@ internal fun Circuit.lever(key: Box, name: String, press: Float, accent: Long) =
     }
 }
 
+/** ••• as a small round key in the bezel's header, sized like the cast symbol beside it. */
+internal fun Circuit.headerMenu(l: PadLayout, pressed: Boolean, accent: Long) =
+    // 17dp across in the 24dp header, so it keeps a margin above and below.
+    at(l.menu.cx, (l.screen.y + l.bezel.y) / 2, minOf(1f, l.bezel.w / 208f, (l.screen.y - l.bezel.y) / 24f)) {
+        val y = if (pressed) .8f else 0f
+        dot(0f, 0f, 8.5f, 0xff0e0e14)
+        dot(0f, y, 7.3f, shader = fade(-7.3f, 14.6f, 0xff555663, 0xff30313c, 0xff1a1a21))
+        dot(0f, y, 7.3f, if (pressed) accent else 0x77ffffff, 1f)
+        for (i in -1..1) dot(i * 3.3f, y, 1.05f, 0xffffffff)
+    }
+
 /** Draws the PlayStation shapes as lines, since fonts draw these symbols at very different sizes. */
 private fun Circuit.symbol(name: String, x: Float, y: Float, color: Long): Boolean {
     when (name) {

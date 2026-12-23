@@ -6,7 +6,7 @@
 
 ![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
 
-BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation games. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
+BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation games. Optional builds add PSP and experimental PlayStation 2 support. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 
 > BitCaster is an early project. It runs on Android phones and tablets, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
@@ -43,6 +43,8 @@ Tap **+ Add**, then **Choose files** to pick games, or **Use a games folder** to
 | Game Boy Advance | `.gba` |
 | SNES | `.sfc`, `.smc` |
 | PlayStation | `.cue` with its `.bin` tracks (pick them together), `.bin`, `.chd`, `.pbp` |
+| PSP (optional) | `.iso`, `.cso` |
+| PlayStation 2 (optional) | `.iso`, `.chd`, `.cso`, `.elf` via **+ Add → Choose files → PlayStation 2** |
 | Several games at once | `.zip` |
 
 BitCaster copies each game into its own storage and leaves your original alone. A game you delete in BitCaster isn't added again from the games folder. **Uninstalling BitCaster deletes its copies and your saves.**
@@ -88,6 +90,8 @@ scripts/fetch-cores.sh            # downloads and checks the emulator cores
 ```
 
 Your build installs as **BitCaster Dev**, beside the released app. It keeps its own games and saves. To run it in an emulator on your computer, add `-Pemulator`.
+
+For the combined ARM64 build, follow the [PSP](docs/cores.md#optional-psp-edition) and [PS2](docs/cores.md#optional-playstation-2-edition) setup instructions, then run `./gradlew -Ppsp -Pps2 :app:assembleDebug`. Add `-PlinkedPlay` for Linked Play on Android 13 or newer.
 
 **Using a coding agent?** Point it at this repo. [AGENTS.md](AGENTS.md) tells it how to build, change and test BitCaster. Try: *"Fork BitCaster, get it running on my device and fix the button layout."*
 

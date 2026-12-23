@@ -11,7 +11,7 @@ import kotlin.math.abs
 
 /** Three accessible targets. Swipes, taps and left/right controller keys use the same ring. */
 internal class SystemCarousel(context: Context, private val select: (Console?) -> Unit) : LinearLayout(context) {
-    private val systems = listOf(null) + Console.entries
+    private val systems = listOf(null) + Console.entries.filter { it.available }
     private var index = 0
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var down = 0f
@@ -111,8 +111,9 @@ private class SystemCard(context: Context, val center: Boolean) : Instrument(con
             when (system) {
                 Console.NES -> nes()
                 Console.GAME_BOY -> handheld()
+                Console.PSP -> widescreen()
                 Console.SNES -> roundPad()
-                Console.PLAYSTATION -> gripPad()
+                Console.PLAYSTATION, Console.PS2 -> gripPad()
                 Console.GBA -> wideHandheld()
                 null -> {
                     at(10f, -7f, .8f) { c.rotate(10f); nes() }
@@ -129,6 +130,20 @@ private class SystemCard(context: Context, val center: Boolean) : Instrument(con
         box(-13f, -4f, 26f, 8f, 1f, 0xff121222)
         box(-4f, -13f, 8f, 26f, 1f, 0xff121222)
         dot(0f, 0f, 2.5f, 0xff424050)
+    }
+
+    private fun Circuit.widescreen() {
+        box(-57f, -25f, 114f, 53f, 21f, 0xffaaa7bc)
+        box(-57f, -26f, 114f, 51f, 20f, 0xff47445d)
+        box(-54f, -23f, 108f, 46f, 17f, 0xff26243b)
+        box(-32f, -19f, 64f, 38f, 3f, 0xff0c0c1b)
+        box(-29f, -16f, 58f, 32f, 1f, 0xff70c9bd)
+        cross(-43f, -5f, .62f)
+        dot(-43f, 10f, 4f, 0xff9794ae)
+        dot(43f, -9f, 3f, 0xff3fd6b4)
+        dot(50f, -2f, 3f, 0xffff526b)
+        dot(43f, 5f, 3f, 0xff80aaff)
+        dot(36f, -2f, 3f, 0xfff891c5)
     }
 
     private fun Circuit.nes() {

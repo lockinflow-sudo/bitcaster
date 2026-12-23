@@ -1,0 +1,192 @@
+diff --git a/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp b/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp
+index e990a2e..edb7153 100644
+--- a/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp
++++ b/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp
+@@ -7,6 +7,7 @@
+ #include "../GsPixelFormats.h"
+ #include "../GsTransferRange.h"
+ #include "GSH_OpenGL.h"
++#include "../FieldOffset.h"
+ 
+ #ifdef USE_DUALSOURCE_BLENDING
+ //Dual source blending constants
+@@ -311,11 +312,13 @@ void CGSH_OpenGL::InitializeRC()
+ 
+ void CGSH_OpenGL::CheckExtensions()
+ {
++	bool qcomFetch = false;
+ 	GLint numExtensions = 0;
+ 	glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
+ 	for(GLint i = 0; i < numExtensions; i++)
+ 	{
+ 		const char* extensionName = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, i));
++		if(!strcmp(extensionName, "GL_QCOM_shader_framebuffer_fetch_noncoherent")) qcomFetch = true;
+ 		if(!strcmp(extensionName, "GL_EXT_shader_framebuffer_fetch"))
+ 		{
+ 			m_hasFramebufferFetchExtension = true;
+@@ -325,6 +328,12 @@ void CGSH_OpenGL::CheckExtensions()
+ 			m_hasFramebufferFetchDepthExtension = true;
+ 		}
+ 	}
++	// Use the portable blending and depth paths on Qualcomm GPUs.
++	if(qcomFetch)
++	{
++		m_hasFramebufferFetchExtension = false;
++		m_hasFramebufferFetchDepthExtension = false;
++	}
+ }
+ 
+ Framework::OpenGl::CBuffer CGSH_OpenGL::GeneratePresentVertexBuffer()
+@@ -595,7 +604,7 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
+ 			// Nothing changed.
+ 			auto offsetFast = make_convertible<XYOFFSET>(m_nReg[GS_REG_XYOFFSET_1 + context]);
+ 			m_nPrimOfsX = offsetFast.GetX();
+-			m_nPrimOfsY = offsetFast.GetY();
++			m_nPrimOfsY = FieldOffsetY(offsetFast.nOffsetY, m_previousFieldY[context], m_interlacedFrame);
+ 			return;
+ 		}
+ 	}
+@@ -680,7 +689,7 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
+ 
+ 	auto offset = make_convertible<XYOFFSET>(m_nReg[GS_REG_XYOFFSET_1 + context]);
+ 	m_nPrimOfsX = offset.GetX();
+-	m_nPrimOfsY = offset.GetY();
++	m_nPrimOfsY = FieldOffsetY(offset.nOffsetY, m_previousFieldY[context], m_interlacedFrame);
+ 
+ 	CHECKGLERROR();
+ 
+diff --git a/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp b/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp
+index 3f37572..4abe6dc 100644
+--- a/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp
++++ b/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp
+@@ -1,6 +1,9 @@
+ #include "GSH_OpenGL.h"
+ #include <assert.h>
+ #include <sstream>
++#ifdef __ANDROID__
++#include <android/log.h>
++#endif
+ 
+ #ifdef GLES_COMPATIBILITY
+ #define GLSL_VERSION "#version 300 es"
+@@ -76,6 +79,14 @@ Framework::OpenGl::ProgramPtr CGSH_OpenGL::GenerateShader(const SHADERCAPS& caps
+ #endif
+ 
+ 	FRAMEWORK_MAYBE_UNUSED bool linkResult = result->Link();
++#ifdef __ANDROID__
++	if(!linkResult)
++	{
++		char log[1024] = {};
++		glGetProgramInfoLog(*result, sizeof(log), nullptr, log);
++		__android_log_print(ANDROID_LOG_ERROR, "BitCasterPS2", "Program link failed: %s", log);
++	}
++#endif
+ 	assert(linkResult);
+ 
+ 	CHECKGLERROR();
+@@ -151,7 +162,7 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
+ 		shaderBuilder << "#extension GL_ARM_shader_framebuffer_fetch_depth_stencil : require" << std::endl;
+ 	}
+ 
+-	shaderBuilder << "precision mediump float;" << std::endl;
++	shaderBuilder << "precision highp float;" << std::endl;
+ 
+ 	shaderBuilder << "in highp float v_depth;" << std::endl;
+ 	shaderBuilder << "in vec4 v_color;" << std::endl;
+diff --git a/Source/gs/GSH_OpenGL/GSH_OpenGL_Texture.cpp b/Source/gs/GSH_OpenGL/GSH_OpenGL_Texture.cpp
+index 01a1217..74b78bf 100644
+--- a/Source/gs/GSH_OpenGL/GSH_OpenGL_Texture.cpp
++++ b/Source/gs/GSH_OpenGL/GSH_OpenGL_Texture.cpp
+@@ -3,6 +3,7 @@
+ #include <sys/stat.h>
+ #include <limits.h>
+ #include <algorithm>
++#include <iterator>
+ #ifdef _WIN32
+ #include <intrin.h>
+ #endif
+@@ -727,8 +728,7 @@ GLuint CGSH_OpenGL::PalCache_Search(const TEX0& tex0)
+ 		if(CGsPixelFormats::IsPsmIDTEX4(tex0.nPsm) != palette->m_isIDTEX4) continue;
+ 		if(tex0.nCPSM != palette->m_cpsm) continue;
+ 		if(tex0.nCSA != palette->m_csa) continue;
+-		m_paletteCache.erase(paletteIterator);
+-		m_paletteCache.push_front(palette);
++		m_paletteCache.splice(m_paletteCache.begin(), m_paletteCache, paletteIterator);
+ 		return palette->m_texture;
+ 	}
+ 
+@@ -751,8 +751,7 @@ GLuint CGSH_OpenGL::PalCache_Search(unsigned int entryCount, const uint32* conte
+ 
+ 		palette->m_live = true;
+ 
+-		m_paletteCache.erase(paletteIterator);
+-		m_paletteCache.push_front(palette);
++		m_paletteCache.splice(m_paletteCache.begin(), m_paletteCache, paletteIterator);
+ 		return palette->m_texture;
+ 	}
+ 
+@@ -773,8 +772,7 @@ void CGSH_OpenGL::PalCache_Insert(const TEX0& tex0, const uint32* contents, GLui
+ 	texture->m_live = true;
+ 	memcpy(texture->m_contents, contents, entryCount * sizeof(uint32));
+ 
+-	m_paletteCache.pop_back();
+-	m_paletteCache.push_front(texture);
++	m_paletteCache.splice(m_paletteCache.begin(), m_paletteCache, std::prev(m_paletteCache.end()));
+ }
+ 
+ void CGSH_OpenGL::PalCache_Invalidate(uint32 csa)
+diff --git a/Source/gs/GSHandler.cpp b/Source/gs/GSHandler.cpp
+index 57e58ba..c0a202c 100644
+--- a/Source/gs/GSHandler.cpp
++++ b/Source/gs/GSHandler.cpp
+@@ -173,6 +173,7 @@ void CGSHandler::ResetBase()
+ #ifdef _DEBUG
+ 	m_transferCount = 0;
+ #endif
++	m_previousFieldY[0] = m_previousFieldY[1] = 0;
+ 	m_framesInFlight = 0;
+ 	m_writeBufferSize = 0;
+ 	m_writeBufferProcessIndex = 0;
+@@ -551,7 +552,9 @@ void CGSHandler::Finish(bool forceWait)
+ {
+ 	FlushWriteBuffer();
+ 	SendGSCall(std::bind(&CGSHandler::MarkNewFrame, this));
+-	bool wait = (++m_framesInFlight == MAX_INFLIGHT_FRAMES);
++	// Limit libretro run-ahead without shrinking the register buffer pool.
++	const int limit = m_gsThreaded ? MAX_INFLIGHT_FRAMES : 1;
++	bool wait = (++m_framesInFlight == limit);
+ 	wait |= forceWait;
+ 	SendGSCall(
+ 	    [this]() {
+@@ -571,6 +574,8 @@ void CGSHandler::Flip(uint32 flags)
+ 		    {
+ 			    FlipImpl(displayInfo);
+ 		    }
++		    for(unsigned i = 0; i < 2; ++i)
++			    m_previousFieldY[i] = make_convertible<XYOFFSET>(m_nReg[GS_REG_XYOFFSET_1 + i]).nOffsetY;
+ 		    m_regsDirty = false;
+ 	    },
+ 	    waitForCompletion, waitForCompletion);
+@@ -725,7 +730,8 @@ void CGSHandler::SubmitWriteBuffer()
+ 	auto bufferEnd = m_currentWriteBuffer + m_writeBufferSize;
+ 
+ 	SendGSCall(
+-	    [this, bufferStart, bufferEnd]() {
++	    [this, bufferStart, bufferEnd, interlacedFrame = GetCrtIsInterlaced() && GetCrtIsFrameMode()]() {
++		    m_interlacedFrame = interlacedFrame;
+ 		    SubmitWriteBufferImpl(bufferStart, bufferEnd);
+ 	    });
+ 
+diff --git a/Source/gs/GSHandler.h b/Source/gs/GSHandler.h
+index 66bfe59..03609a9 100644
+--- a/Source/gs/GSHandler.h
++++ b/Source/gs/GSHandler.h
+@@ -1127,6 +1127,8 @@ protected:
+ #ifdef _DEBUG
+ 	std::atomic<int> m_transferCount;
+ #endif
++	bool m_interlacedFrame = false;
++	unsigned m_previousFieldY[2] = {};
+ 	std::atomic<int> m_framesInFlight;
+ 	bool m_threadDone = false;
+ 	std::unique_ptr<CFrameDump> m_frameDump;

@@ -66,9 +66,9 @@ class ArcadeTest {
             assertEquals(aspect, l.screen.w / l.screen.h, .01f)
             assertTrue(l.screen.w >= 380f - .01f)
             assertTrue(l.bezel.y >= 45f)
-            assertEquals(28f, l.menu.y - l.pad.bottom, .01f)
+            assertEquals(28f, l.select.y - l.pad.bottom, .01f)
             assertEquals(l.select.cx, l.pad.cx, .01f)
-            assertEquals(l.menu.cx, safe.cx, .01f)
+            assertHeader(l)
         }
     }
 
@@ -83,16 +83,22 @@ class ArcadeTest {
         assertTrue(l.screen.h >= 340f)
         assertTrue(l.pad.w >= 150f)
         assertEquals(l.pad.cx, l.select.cx, .01f)
-        assertEquals(l.menu.cx, l.start.cx, .01f)
+        assertHeader(l)
         assertEquals(l.pad.cx - l.bezel.x, l.bezel.right - l.start.cx, .01f)
     }
 
     @Test fun fourButtonPadsFitEverySizeInLandscape() {
-        for (style in listOf(PadStyle.SNES, PadStyle.PLAYSTATION)) {
+        for (style in listOf(PadStyle.SNES, PadStyle.PLAYSTATION, PadStyle.PSP, PadStyle.PS2)) {
             for ((w, h) in listOf(320 to 568, 360 to 640, 360 to 800, 384 to 854, 412 to 915, 480 to 960, 768 to 1024)) {
                 val safe = Box(36f, 24f, h - 60f, w - 44f)
                 val l = checkBounds(safe, style = style, window = Box(0f, 0f, h.toFloat(), w.toFloat()))
                 assertEquals(style.shoulders.size, l.shoulders.size)
+                assertEquals(style.twinSticks, l.rightStick != null)
+                assertHeader(l)
+                if (style.analog) {
+                    assertTrue(l.stick!!.w >= 48 * minOf(1f, (safe.h - 32) / 258))
+                    assertTrue(l.stick.y > l.pad.bottom)
+                } else assertNull(l.stick)
                 val faces = listOf(l.x!!, l.a, l.b, l.y!!)
                 // North, east, south, west around one centre, beside the screen.
                 assertEquals(l.x.cx, l.b.cx, .01f)
@@ -102,7 +108,8 @@ class ArcadeTest {
                 assertTrue(faces.all { it.w >= 48f - .01f } || safe.h < 290)
                 for (shoulder in l.shoulders) assertTrue(shoulder.bottom <= minOf(l.pad.y, l.x.y))
                 assertTrue(l.shoulders[0].cx < l.bezel.x && l.shoulders[1].cx > l.bezel.right)
-                assertTrue(l.select.y > l.pad.bottom && l.start.y > l.b.bottom && l.menu.y > l.b.bottom)
+                assertTrue(l.select.y > l.pad.bottom && l.start.y > l.b.bottom)
+                if (style.twinSticks) assertTrue(l.stick!!.w >= 72f || safe.h < 340)
                 assertEquals(h / 2f, l.screen.cx, .01f)
             }
         }
@@ -133,10 +140,16 @@ class ArcadeTest {
     }
 
     @Test fun fourButtonPadsStillFitInPortraitAndSplitScreen() {
-        for (style in listOf(PadStyle.SNES, PadStyle.PLAYSTATION)) {
+        for (style in listOf(PadStyle.SNES, PadStyle.PLAYSTATION, PadStyle.PS2)) {
             for (w in 220..1000 step 23) for (h in 200..1024 step 31) {
                 val l = checkBounds(Box(19f, 7f, w.toFloat(), h.toFloat()), style = style)
                 assertEquals(style.shoulders.size, l.shoulders.size)
+                assertEquals(style.twinSticks, l.rightStick != null)
+                if (l.wide) assertHeader(l)
+                if (style.analog) {
+                    assertTrue(l.stick!!.w > 0)
+                    assertTrue(l.stick.y > l.pad.bottom)
+                } else assertNull(l.stick)
             }
         }
     }
@@ -184,7 +197,9 @@ class ArcadeTest {
 
     @Test fun everyLicenseHasItsText() {
         val texts = File("src/main/assets/licenses").listFiles()!!.filter { it.length() > 500 }.map { it.name }.toSet()
-        assertEquals(texts, License.entries.map { it.file }.toSet())
+        val bundled = License.entries.filter { it != License.PLAY }.map { it.file }.toSet()
+        assertEquals(texts, bundled)
+        if (BuildConfig.PS2) assertTrue(File("../.tmp/ps2/License.txt").length() > 500)
     }
 
     @Test fun cueSheetsOwnTheirTracks() {
@@ -207,6 +222,13 @@ class ArcadeTest {
         assertEquals(emptyList<String>(), cueTracks(File(games, "Lone.bin")))
     }
 
+    private fun assertHeader(l: PadLayout) {
+        assertTrue(l.headerMenu)
+        assertTrue(l.menu.x >= l.bezel.cx - .01f)
+        assertEquals(l.bezel.right - l.castWidth, l.menu.right, .01f)
+        assertEquals(l.screen.y, l.menu.bottom, .01f)
+    }
+
     private fun checkBounds(
         safe: Box, aspect: Float = 4f / 3, top: Float = 0f, window: Box? = null, style: PadStyle = PadStyle.TWO,
     ): PadLayout {
@@ -216,11 +238,14 @@ class ArcadeTest {
         val faces = if (style.diamond) listOfNotNull(layout.a, layout.b, layout.x, layout.y) else emptyList()
         for ((index, a) in targets.withIndex()) {
             // Touch targets keep 16dp from the edges. The screen may come within 8dp.
-            val m = if (a === layout.screen) 7.99f else 15.99f
+            // ••• in the bezel's header, like the cast key, may reach 10dp above the bezel.
+            val header = layout.headerMenu && a === layout.menu
+            val m = if (a === layout.screen || header) 7.99f else 15.99f
             // In landscape the screen may also use the window's height above and below the safe area.
-            val tall = a === layout.screen && window != null && layout.wide
+            val tall = (a === layout.screen || header) && window != null && layout.wide
             assertTrue("$safe $a", a.w > 0 && a.h > 0 && a.x >= safe.x + m && a.right <= safe.right - m &&
-                (if (tall) a.y >= window!!.y + 14 && a.bottom <= window.bottom - 14
+                (if (tall) a.y >= window!!.y + (if (header) 4 else 14) && a.bottom <= window.bottom - 14
+                    else if (header) a.y >= layout.bezel.y - 10.01f && a.bottom <= safe.bottom - m
                     else a.y >= safe.y + m && a.bottom <= safe.bottom - m))
             for (b in targets.drop(index + 1)) {
                 // The four face keys are round: their circles and rings may not overlap, their boxes may.

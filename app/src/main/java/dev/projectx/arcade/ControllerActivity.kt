@@ -23,8 +23,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Guest phone only. The optional video feed never needs the ROM, emulator or saves. */
@@ -40,6 +43,8 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
     private var player: Player? = null
     /** What the host's TV shows, while it casts. */
     private var cast: PlayerLink.Cast? = null
+    // The on-screen sticks, for a host that takes them over the player link.
+    private val sticks = MutableStateFlow(PlayerLink.Sticks())
     private var monitor: LinkMonitor? = null
     private val picture by lazy { ImageView(this).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -277,7 +282,7 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
                 playerLink = lifecycleScope.launch {
                     PlayerLink.watch(device, ::invitation, ::padStyle, ::showCast, {
                         setup("The other phone removed this controller from its game.")
-                    }) { player ->
+                    }, sticks) { player ->
                         this@ControllerActivity.player = player
                         pad.showPlayer(player)
                         status.setTextColor(player?.ink ?: mint)
@@ -336,6 +341,10 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
 
     override fun onInputComplete() { link?.flush() }
     override fun onDpad(x: Int, y: Int) { link?.move(x, y) }
+    override fun onStick(x: Float, y: Float, right: Boolean) {
+        fun axis(v: Float) = (v.coerceIn(-1f, 1f) * 127).roundToInt()
+        sticks.update { if (right) it.copy(rx = axis(x), ry = axis(y)) else it.copy(lx = axis(x), ly = axis(y)) }
+    }
     override fun onButton(code: Int, down: Boolean) { link?.button(code, down) }
     override fun onCast() = Unit
     override fun onMenu() {

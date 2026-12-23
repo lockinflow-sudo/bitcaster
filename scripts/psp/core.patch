@@ -1,0 +1,103 @@
+diff --git a/GPU/Common/PresentationCommon.cpp b/GPU/Common/PresentationCommon.cpp
+index 8ca8420..e880634 100644
+--- a/GPU/Common/PresentationCommon.cpp
++++ b/GPU/Common/PresentationCommon.cpp
+@@ -693,15 +693,12 @@ void PresentationCommon::DestroyStereoShader() {
+ }
+ 
+ Draw::ShaderModule *PresentationCommon::CompileShaderModule(ShaderStage stage, ShaderLanguage lang, const std::string &src, std::string *errorString) const {
+-	std::string translated = src;
++	// Only native GLSL shaders are supported in the BitCaster GLES build.
+ 	if (lang != lang_) {
+-		// Gonna have to upconvert the shader.
+-		if (!TranslateShader(&translated, lang_, draw_->GetShaderLanguageDesc(), nullptr, src, lang, stage, errorString)) {
+-			ERROR_LOG(Log::FrameBuf, "Failed to translate post-shader. Error string: '%s'\nSource code:\n%s\n", errorString->c_str(), src.c_str());
+-			return nullptr;
+-		}
++		*errorString = "Shader translation unavailable";
++		return nullptr;
+ 	}
+-	return draw_->CreateShaderModule(stage, lang_, (const uint8_t *)translated.c_str(), translated.size(), "postshader");
++	return draw_->CreateShaderModule(stage, lang_, (const uint8_t *)src.c_str(), src.size(), "postshader");
+ }
+ 
+ void PresentationCommon::SourceBlank() {
+diff --git a/GPU/GPU.cpp b/GPU/GPU.cpp
+index ddd4121..01d11c8 100644
+--- a/GPU/GPU.cpp
++++ b/GPU/GPU.cpp
+@@ -64,15 +64,6 @@ static GPUCommon *CreateGPUCore(GPUCore gpuCore, GraphicsContext *ctx, Draw::Dra
+ 		return new GPU_D3D11(ctx, draw);
+ #else
+ 		return nullptr;
+-#endif
+-#if !PPSSPP_PLATFORM(SWITCH) && !PPSSPP_PLATFORM(UWP)
+-	case GPUCORE_VULKAN:
+-		if (!ctx) {
+-			// Can this happen?
+-			ERROR_LOG(Log::G3D, "Unable to init Vulkan GPU backend, no context");
+-			return nullptr;
+-		}
+-		return new GPU_Vulkan(ctx, draw);
+ #endif
+ 	case GPUCORE_METAL:
+ #if PPSSPP_API(METAL)
+diff --git a/libretro/LibretroGraphicsContext.cpp b/libretro/LibretroGraphicsContext.cpp
+index 2511d90..8040627 100644
+--- a/libretro/LibretroGraphicsContext.cpp
++++ b/libretro/LibretroGraphicsContext.cpp
+@@ -131,18 +131,6 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
+       delete ctx;
+ 	}
+ 
+-#if !PPSSPP_PLATFORM(SWITCH)
+-	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_VULKAN) {
+-		ctx = new LibretroVulkanContext();
+-
+-		if (ctx->InitAPI(nullptr, nullptr, &errorMessage)) {
+-			return ctx;
+-		}
+-
+-      // Failed? Try next.
+-      delete ctx;
+-	}
+-#endif
+ 
+ #ifdef _WIN32
+ 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_D3D11) {
+diff --git a/libretro/jni/Android.mk b/libretro/jni/Android.mk
+index 368a9e6..6b7c15d 100644
+--- a/libretro/jni/Android.mk
++++ b/libretro/jni/Android.mk
+@@ -34,6 +34,7 @@ include $(CORE_DIR)/ext/ffmpeg-build/sources.mk
+ LOCAL_MODULE := libffmpeg
+ LOCAL_SRC_FILES := $(addprefix $(FFMPEGDIR)/,$(FFMPEG_SOURCES))
+ LOCAL_CFLAGS := -O2 -I$(CORE_DIR)/ext/ffmpeg-build -I$(FFMPEGDIR) -DHAVE_AV_CONFIG_H -D_ISOC99_SOURCE -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE -w -Werror=implicit-function-declaration
++LOCAL_CFLAGS += -Os -ffunction-sections -fdata-sections -g0
+ include $(BUILD_STATIC_LIBRARY)
+ 
+ include $(CLEAR_VARS)
+@@ -43,14 +44,21 @@ platform := android
+ GLES = 1
+ 
+ LOCAL_MODULE := retro
++LOCAL_CPP_FEATURES := rtti exceptions
+ 
+ include $(CORE_DIR)/libretro/Makefile.common
+ 
+-COREFLAGS += -DINLINE="inline" -DPPSSPP -DUSE_FFMPEG -DWITH_UPNP -DMOBILE_DEVICE -DBAKE_IN_GIT -DDYNAREC -D__LIBRETRO__ -DUSING_GLES2 -D__STDC_CONSTANT_MACROS -DGLEW_NO_GLU -DMINIUPNP_STATICLIB $(INCFLAGS)
+-LOCAL_SRC_FILES = $(SOURCES_CXX) $(SOURCES_C) $(ASMFILES)
++COREFLAGS += -DINLINE="inline" -DPPSSPP -DUSE_FFMPEG -DMOBILE_DEVICE -DBAKE_IN_GIT -DDYNAREC -D__LIBRETRO__ -DUSING_GLES2 -D__STDC_CONSTANT_MACROS -DGLEW_NO_GLU -DMINIUPNP_STATICLIB $(INCFLAGS)
++# BitCaster supplies an EGL context and does its own postprocessing.
++LOCAL_SRC_FILES = $(filter-out $(EXTDIR)/glslang/% $(EXTDIR)/SPIRV-Cross/% $(COMMONDIR)/GPU/ShaderTranslation.cpp $(GPUDIR)/Vulkan/% $(LIBRETRODIR)/LibretroVulkan% $(EXTDIR)/miniupnp/%,$(SOURCES_CXX) $(SOURCES_C) $(ASMFILES))
++ifeq ($(TARGET_ARCH),arm64)
++LOCAL_SRC_FILES += $(EXTDIR)/libpng17/arm/arm_init.c $(EXTDIR)/libpng17/arm/filter_neon_intrinsics.c
++endif
+ LOCAL_CPPFLAGS := -Wall -std=c++17 $(COREFLAGS) -DSPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS $(DEFINES)
+ LOCAL_CFLAGS := -O2 -DANDROID $(COREFLAGS) $(DEFINES)
+ LOCAL_LDLIBS += -lz -landroid -lGLESv2 -lOpenSLES -lEGL -ldl -llog -latomic
+ LOCAL_STATIC_LIBRARIES += libffmpeg
+ 
++LOCAL_LDFLAGS += -Wl,--version-script=$(CORE_DIR)/libretro/link.T,--gc-sections,--icf=safe,-O2
++LOCAL_CFLAGS += -ffunction-sections -fdata-sections -g0
+ include $(BUILD_SHARED_LIBRARY)

@@ -31,3 +31,15 @@ app/src/testRoms/
 # The one exception: our own test game, built from demo/src
 !/demo/Robot Hop.nes
 !/demo/Robot Hop.gbc
+
+# Additional game formats and save slots
+*.gba
+*.sfc
+*.smc
+*.chd
+*.pbp
+*.iso
+*.cso
+*.elf
+*.auto
+*.handoff

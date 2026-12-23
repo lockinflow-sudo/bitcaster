@@ -19,7 +19,7 @@ internal data class FolderEntry(val id: String, val name: String, val size: Long
     companion object {
         /** Games, and ZIPs that may hold them. */
         fun wanted(name: String) = name.endsWith(".zip", ignoreCase = true) && !name.startsWith('.') ||
-            importName(name) != null
+            importName(name)?.let { Console.forFile(File(it))?.available } == true
     }
 }
 
@@ -127,18 +127,21 @@ internal object GameFolder {
                 try {
                     val document = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id)
                     val input = context.contentResolver.openInputStream(document) ?: continue
-                    added += input.use { GameImport(library).add(entry.name, it) }
+                    added += input.use { GameImport(library).add(entry.name, it, entry.size.takeIf { size -> size > 0 }) }
                     record.remember(entry)
                 } catch (e: FileNotFoundException) {
                     // Moved or deleted since the folder was listed.
-                } catch (e: ImportTooLarge) {
+                } catch (e: java.nio.file.FileAlreadyExistsException) {
+                    // A PSP ISO becomes a CSO, and PS2 files live in their own directory.
                     record.remember(entry)
-                    skipped++
-                } catch (e: ZipException) {
-                    record.remember(entry)
-                    skipped++
                 } catch (e: IOException) {
-                    return FolderScan(added, skipped, failed = true)
+                    // A disc for another system must not block later files on every scan.
+                    if (e !is ImportTooLarge && e !is ZipException && e !is InvalidPspImage &&
+                        e !is InvalidPs2Image && e !is java.io.EOFException) {
+                        return FolderScan(added, skipped, failed = true)
+                    }
+                    record.remember(entry)
+                    skipped++
                 }
             }
             return FolderScan(added, skipped)
