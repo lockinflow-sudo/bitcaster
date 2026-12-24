@@ -23,6 +23,8 @@ BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES and PlaySt
 2. Open it and allow installs from your browser if Android asks.
 3. Open BitCaster and add a game.
 
+To update later, tap the version number at the bottom of **Settings**. It opens the latest release in your browser. Install it over the top to keep your games and saves.
+
 To show the game on a second phone with [Linked Play](docs/playing.md#linked-play-preview), get [BitCaster 0.3.0 with Linked Play](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.0/BitCaster-0.3.0-linked-play.apk) instead. It needs Android 13 or newer, and it asks for network access to send the picture over your Wi-Fi.
 
 You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).

@@ -1,5 +1,7 @@
 package dev.projectx.arcade
 
+import android.content.Intent
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -8,6 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlin.math.roundToInt
+
+/** GitHub sends this to the newest published release. */
+private const val LATEST = "https://github.com/lockinflow-sudo/bitcaster/releases/latest"
 
 private enum class Page(val title: String) {
     MENU("Settings"), GAMEPLAY("Gameplay"), DISPLAY("Display"), CONTROLLER_MENU("Controllers"), HELP("Help and about"),
@@ -447,9 +452,16 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         sheet.addEntry(entry(Page.HELP.title,
             if (help != null) "Help  ·  Licenses" else Page.LICENSES.title) { open(Page.HELP) })
         sheet.option("Done", mint) {}
-        sheet.control(label(versionLine(), 13f, muted).apply {
+        sheet.control(label("${versionLine()}\nSee the latest version ↗", 13f, mint).apply {
             gravity = Gravity.CENTER
+            minHeight = dp(48)
             setPadding(0, dp(12), 0, dp(4))
+            contentDescription = "${versionLine()}. See the latest version on GitHub"
+            // The browser opens the page, so BitCaster itself needs no internet access.
+            tap {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LATEST))) }
+                    .onFailure { toast("No browser found. Go to github.com/lockinflow-sudo/bitcaster.") }
+            }
         })
     }
 
