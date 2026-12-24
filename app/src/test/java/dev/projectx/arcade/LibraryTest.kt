@@ -50,4 +50,12 @@ class LibraryTest {
         assertEquals(LibraryPage(null, listOf(gb, nes)), games.page(Console.NES, " oLf "))
         assertEquals(3, games.page(Console.GAME_BOY, "").shelf.size)
     }
+
+    @Test fun closingTagsMoveOutOfTheTitle() {
+        assertEquals("Pokemon - FireRed Version" to listOf("USA, Europe", "Rev 1"),
+            splitTags("Pokemon - FireRed Version (USA, Europe) (Rev 1)"))
+        assertEquals("Super Bomberman 5" to listOf("J", "!"), splitTags("Super Bomberman 5 (J) [!]"))
+        assertEquals("Game (Beta) Two" to emptyList<String>(), splitTags("Game (Beta) Two"))
+        assertEquals("(USA)" to emptyList<String>(), splitTags("(USA)"))
+    }
 }

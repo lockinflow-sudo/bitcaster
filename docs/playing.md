@@ -34,6 +34,10 @@ SNES, PlayStation and PlayStation 2 support two players. The controller phone sw
 
 ## Use another Android phone as a controller
 
+**The quick way:** on the host, tap **⋮** on an NES, SNES, PlayStation or PlayStation 2 game, then **Play with a friend**. The game opens, continuing any saved progress, and goes straight to connecting the other phone as P2. Once it joins, tap **Start Linked Play** to show the game there too, if both phones have a Linked Play build, or tap **Resume**. The full steps are below.
+
+**If your friend doesn’t have BitCaster:** tap **Share BitCaster** on that screen, or in the library’s settings, and choose Quick Share or another way to send it. Your friend opens the file, allows the install if Android asks, and installs it. It’s the same version you have, without your games or saves. No internet is needed with a nearby option such as Quick Share. The other phone needs Android 10 or newer, or Android 13 for a Linked Play build. BitCaster Dev builds don’t show this button, because the released app can’t update them.
+
 Install this build of BitCaster on both phones. Only the host needs the NES, SNES, PlayStation or PlayStation 2 game. You can keep playing on the host screen or cast to a TV. The guest acts as a standard Bluetooth gamepad, so the phones don’t need to share a Wi-Fi network.
 
 1. **Guest** — On an empty library, tap **Use this device as a gamepad**. If you already have games, open the library gear → **Controllers → Use this device as a gamepad**. Tap **Start controller** and grant Nearby devices access.
@@ -109,17 +113,20 @@ Open **Settings → Gameplay → Vibration** on the home screen or while paused.
 - Swipe the controller carousel or tap a neighboring system to choose All systems, NES, Game Boy, SNES, PlayStation or GBA. PSP and PS2 appear in builds that include their cores. Game Boy includes Game Boy Color. GBA games have A and B, plus L and R above them, and play in either orientation. SNES and PlayStation games play in landscape, with four face buttons and shoulder keys. For a PlayStation game with a `.cue` file, select the `.cue` and all its `.bin` files together in **+ Add**. The library shows the game once, and deleting it removes its tracks. Search covers all systems, including the cartridge in the slot.
 - **PRESS TO RESUME** shows the newest autosave for your selected system, or the most recent one overall in All systems. It appears only after a game has an autosave.
 - BitCaster compresses manual save states and autosaves on every system. Existing states still load and switch to the compressed format the next time you save to that slot. Older builds can't read compressed states. In-game battery saves keep their original format.
-- **SHELFED** counts the remaining games, sorted alphabetically. Press a cartridge to start with its battery save. Use **⋮** to continue an older autosave or delete a game and its saves after confirmation.
+- **SHELFED** counts the remaining games, sorted alphabetically. Press a cartridge to start with its battery save. Use **⋮** to continue an older autosave or delete a game and its saves after confirmation. The confirmation can save a copy of the game first, in case you no longer have the original. The copy doesn't include saves. A PSP game comes back as a `.cso` file, which BitCaster can add again.
+- **Settings → Storage**, from the home screen, shows the space each console's games and saves use. Tap a console to see its games and delete any. You can set a **Space limit** of 5, 10, 25 or 50 GB. BitCaster asks before adding a picked or shared game that would go over, and leaves such games in the games folder until there's room. It never deletes games by itself.
 - Use **+ Add → Choose files** to import a game or a ZIP containing multiple games. The original files stay on the phone.
-- Use **+ Add → Use a games folder** to choose a folder. BitCaster copies in the games in it, up to four subfolders deep, including those in ZIPs, and adds new ones each time you open the app. Android doesn't allow the top of internal storage or the Download folder itself, so make a folder such as `Download/Games`. Files that are too large or damaged are skipped and not tried again. A game deleted in BitCaster isn't added again. Open **+ Add** to check the folder now, change it or stop using it. Games already added stay.
+- Use **+ Add → Use a games folder** to choose a folder. BitCaster copies in the games in it, up to four subfolders deep, including those in ZIPs, and adds new ones each time you open the app. Android doesn't allow the top of internal storage or the Download folder itself, so make a folder such as `Download/Games`. When the library is empty, **Set up games folder** makes `Download/BitCaster` for you (on Android 10, make it in the picker). BitCaster keeps its own copy of each game, so to save space you can delete the originals. Keep a backup somewhere else, because uninstalling BitCaster deletes its copies. Files that are too large or damaged are skipped and not tried again. A game deleted in BitCaster isn't added again. Open **+ Add** to check the folder now, change it or stop using it. Games already added stay.
 - Share a game to BitCaster, or open it with BitCaster from a file manager, to add it. A single game starts right away.
 
 ## PlayStation 2 (experimental)
 
-In a PS2-enabled build, choose **+ Add → Choose files → PlayStation 2**. Select an ISO, CHD,
-CSO v1 or homebrew ELF directly. Choose **Other systems** for PSP and original
-PlayStation discs. Folder scans and shared files treat CHD as original
-PlayStation and ISO or CSO as PSP. Use the PS2 picker for PS2 discs.
+In a PS2-enabled build, add an ISO, CHD, CSO v1 or homebrew ELF like any other
+game. BitCaster looks inside the file to find its system. A CHD made from a CD
+can be a PlayStation or a PS2 game, so BitCaster asks before copying it. The
+games folder doesn't ask and adds those as PlayStation. If a CHD is on the wrong
+system, open its **⋮** menu and choose **Move to PlayStation 2** or **Move to
+PlayStation**. Saves belong to one system and don't move with it.
 
 BitCaster copies the file into private storage and leaves the original in place.
 Allow space for the entire file. Compressed discs stay compressed. The import

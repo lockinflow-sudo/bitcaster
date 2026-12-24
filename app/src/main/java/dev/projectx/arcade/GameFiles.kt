@@ -26,6 +26,7 @@ enum class Console(
     PS2("PlayStation 2", "libplay_libretro_android.so", setOf("elf", "iso", "chd", "cso"), 4f / 3, 0f,
         PadStyle.PS2, disc = true);
 
+    val handheld get() = this == GAME_BOY || this == GBA || this == PSP
     val hardware get() = this == PSP || this == PS2
     val available get() = when (this) {
         PSP -> BuildConfig.PSP
@@ -97,6 +98,10 @@ class GameFiles(private val root: File, val game: File) {
     val auto = slot("auto")
     val handoff = slot("handoff")
     val art = slot("jpg")
+
+    /** The game's own files: one file, or a .cue sheet and the tracks it has. */
+    internal fun parts() = listOf(game) + cueTracks(game).filter { it != game.name }.map { File(game.parentFile, it) }.filter(File::isFile)
+    internal fun saveBytes() = listOf(sram, quick, auto, handoff, art).sumOf(File::length)
 
     // A 0.1 save has no console info. Preserve a copy for every matching ROM before removing it.
     fun migrate(library: List<File>) {

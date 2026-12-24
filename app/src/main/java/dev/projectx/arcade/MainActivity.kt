@@ -10,6 +10,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.addCallback
 import androidx.core.content.IntentCompat
+import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -25,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -34,6 +36,8 @@ class MainActivity : ComponentActivity() {
     private var castKey: CastKey? = null
     private lateinit var top: LinearLayout
     private lateinit var empty: View
+    private lateinit var firstNote: TextView
+    private lateinit var folderKey: TextView
     private lateinit var carousel: SystemCarousel
     private lateinit var dock: LinearLayout
     private lateinit var searchBar: LinearLayout
@@ -54,6 +58,20 @@ class MainActivity : ComponentActivity() {
     private var library = emptyList<LibraryGame>()
     private var filter: Console? = null
     private var sheet: Sheet? = null
+    /** Files waiting for the user to say which system they are for. Kept when the screen turns. */
+    private var asking = emptyList<Uri>()
+    private var storage: StorageSheet? = null
+    /** How many games didn't fit when the user was last told, so it isn't repeated each time the app opens. */
+    private var toldOver = 0
+    /** The game to save a copy of, while the user picks where. */
+    private var copying: File? = null
+    private val saveCopy = registerForActivityResult(ActivityResultContracts.CreateDocument(Storage.COPY_TYPE)) { target ->
+        copyOut(target) { files, report -> Storage.copyOut(this, files.game, target!!, report) }
+    }
+    /** A .cue game is several files, so it goes in a folder. */
+    private val saveCopies = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { target ->
+        copyOut(target) { files, report -> Storage.copyOut(this, files, target!!, report) }
+    }
     private var board: Resin? = null
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
     private val listener = object : DisplayManager.DisplayListener {
@@ -61,53 +79,36 @@ class MainActivity : ComponentActivity() {
         override fun onDisplayRemoved(id: Int) = showTv()
         override fun onDisplayChanged(id: Int) = showTv()
     }
-    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importGames(it, false) }
-    private val pickPs2 = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importGames(it, true) }
+    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importGames(it) }
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) lifecycleScope.launch {
             val used = withContext(Games.io) { runCatching { GameFolder.use(this@MainActivity, tree) } }
             if (used.isFailure) toast("Couldn’t use that folder. Try another one.")
             else {
-                toast("Looking for games in ${GameFolder.name(this@MainActivity)}…")
+                toast("Looking for games in the ${GameFolder.name(this@MainActivity)} folder…")
+                showFolder()
                 scanFolder()
             }
         }
     }
 
     /** Picked, shared or opened with BitCaster. */
-    private fun importGames(uris: List<Uri>, ps2: Boolean = false) {
+    private fun importGames(uris: List<Uri>) {
         if (uris.isNotEmpty()) lifecycleScope.launch {
+            asking = asking + uris
+            val picked = chooseSystems(withContext(Games.io) { uris.map { Games.check(this@MainActivity, it) } })
+            val room = picked.isNotEmpty() && roomFor(picked)
+            asking = asking - uris.toSet()
+            if (!room) return@launch
             // A .cue sheet comes with its .bin tracks, so several files can be picked at once.
             val cancelled = AtomicBoolean()
-            var dialog: AlertDialog? = null
-            val result = try {
-                withContext(Games.io) {
-                    runCatching {
-                        var last = ""
-                        val added = uris.flatMap { uri ->
-                            if (cancelled.get()) throw java.io.InterruptedIOException()
-                            Games.import(this@MainActivity, uri, ps2) { phase, percent ->
-                                coroutineContext.ensureActive()
-                                if (cancelled.get()) throw java.io.InterruptedIOException()
-                                val message = "$phase game" + if (percent >= 0) "  ·  $percent%" else "…"
-                                if (last != message) runOnUiThread {
-                                    if (!isFinishing && !isDestroyed && !cancelled.get()) {
-                                        if (dialog == null) dialog = AlertDialog.Builder(this@MainActivity)
-                                            .setMessage(message)
-                                            .setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }
-                                            .setOnCancelListener { cancelled.set(true) }.show()
-                                        dialog?.setMessage(message)
-                                    }
-                                }
-                                last = message
-                            }
-                        }
-                        val library = Games.list(this@MainActivity)
-                        added.filter { it in library } to added.any { it !in library }
-                    }
+            val result = working(cancelled) { report ->
+                val added = picked.flatMap { game ->
+                    if (cancelled.get()) throw java.io.InterruptedIOException()
+                    Games.import(this@MainActivity, game.uri, game.ps2 == true, report)
                 }
-            } finally {
-                dialog?.dismiss()
+                val library = Games.list(this@MainActivity)
+                added.filter { it in library } to added.any { it !in library }
             }
             result.exceptionOrNull()?.let {
                 refresh()
@@ -115,8 +116,9 @@ class MainActivity : ComponentActivity() {
                     cancelled.get() -> "Import cancelled."
                     it is ImportTooLarge -> "That file is too large to import."
                     it is java.nio.file.FileAlreadyExistsException -> "A game with that name already exists."
-                    it is InvalidPs2Image -> "Choose a PS2 ISO, CHD, CSO or homebrew ELF."
-                    it is InvalidPspImage -> "Choose a PSP game ISO or a CSO v1 file."
+                    it is InvalidPs2Image -> "That PS2 game is damaged or in a format BitCaster can’t play."
+                    it is InvalidPspImage -> if (BuildConfig.PS2) "Choose a PSP or PS2 game as an ISO or CSO v1 file."
+                        else "Choose a PSP game ISO or a CSO v1 file."
                     else -> "Couldn’t import that file. Check the file and free space."
                 })
                 return@launch
@@ -132,7 +134,8 @@ class MainActivity : ComponentActivity() {
                 missing != null -> toast("Also add the .bin files for ${missing.nameWithoutExtension}.")
                 games.isEmpty() && tracks -> toast("Added the disc tracks.")
                 else -> when (games.size) {
-                    0 -> toast(if (ps2) "Choose a PS2 .iso, .chd, .cso or .elf file." else if (BuildConfig.PSP) "For PSP, pick an .iso or .cso directly."
+                    0 -> toast(if (BuildConfig.PS2) "No games found. Pick .iso, .cso and .elf files directly, not in a ZIP."
+                        else if (BuildConfig.PSP) "For PSP, pick an .iso or .cso directly."
                         else "Pick a .nes, .gb, .gbc, .gba, .sfc, .smc, .cue, .bin, .chd, .pbp or .zip file.")
                     1 -> play(games.first())
                     else -> toast("Added ${games.size} games")
@@ -141,8 +144,86 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Does [work] on [Games.io]. A dialog shows the progress it reports, with a button that stops it. */
+    private suspend fun <T> working(cancelled: AtomicBoolean, work: ((String, Int) -> Unit) -> T): Result<T> {
+        var dialog: AlertDialog? = null
+        try {
+            return withContext(Games.io) {
+                runCatching {
+                    var last = ""
+                    work { phase, percent ->
+                        coroutineContext.ensureActive()
+                        if (cancelled.get()) throw java.io.InterruptedIOException()
+                        val message = "$phase game" + if (percent >= 0) "  ·  $percent%" else "…"
+                        if (last != message) runOnUiThread {
+                            if (!isFinishing && !isDestroyed && !cancelled.get()) {
+                                if (dialog == null) dialog = AlertDialog.Builder(this@MainActivity)
+                                    .setMessage(message)
+                                    .setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }
+                                    .setOnCancelListener { cancelled.set(true) }.show()
+                                dialog?.setMessage(message)
+                            }
+                        }
+                        last = message
+                    }
+                }
+            }
+        } finally {
+            dialog?.dismiss()
+        }
+    }
+
+    /** Asks before going over the space limit, if there is one. */
+    private suspend fun roomFor(games: List<PickedGame>): Boolean {
+        val limit = Storage.limit(this)
+        if (limit == 0L) return true
+        val left = limit - withContext(Games.io) { Storage.used(this@MainActivity) }
+        val need = games.sumOf { it.size }
+        if (need <= left) return true
+        val answer = CompletableDeferred<Boolean>()
+        sheet = Sheet(this, "This goes over your limit", (if (games.size == 1) "This file needs " else "These files need ") +
+            "${Storage.size(this, need)}, but ${if (left > 0) "only ${Storage.size(this, left)}" else "nothing"} is left of your " +
+            "${Storage.limitSize(this, limit)} limit.").apply {
+            option("Free up space", mint) { answer.complete(false); showStorage() }
+            option("Add anyway") { answer.complete(true) }
+            option("Don’t add") { answer.complete(false) }
+            setOnDismissListener { answer.complete(false) }
+            show()
+        }
+        return answer.await()
+    }
+
+    /** Asks about each disc that could be for PlayStation or PS2, before anything is copied. Closing the question skips that file. */
+    private suspend fun chooseSystems(games: List<PickedGame>): List<PickedGame> {
+        val chosen = mutableListOf<PickedGame>()
+        var left = games.count { it.ps2 == null }
+        var all: Boolean? = null
+        for (game in games) {
+            if (game.ps2 != null) {
+                chosen += game
+                continue
+            }
+            if (all == null) {
+                val answer = CompletableDeferred<Boolean?>()
+                sheet = Sheet(this, "Which system is this for?", game.name).apply {
+                    option("PlayStation") { answer.complete(false) }
+                    option("PlayStation 2") { answer.complete(true) }
+                    if (left > 1) {
+                        option("PlayStation for all $left") { all = false; answer.complete(false) }
+                        option("PlayStation 2 for all $left") { all = true; answer.complete(true) }
+                    }
+                    setOnDismissListener { answer.complete(null) }
+                    show()
+                }
+                answer.await()?.let { chosen += game.copy(ps2 = it) }
+            } else chosen += game.copy(ps2 = all)
+            left--
+        }
+        return chosen
+    }
+
     /** Copies in new games from the games folder, if there is one. */
-    private fun scanFolder() {
+    private fun scanFolder(asked: Boolean = false) {
         if (GameFolder.uri(this) == null) return
         lifecycleScope.launch {
             val scan = withContext(Games.io) { GameFolder.scan(this@MainActivity) } ?: return@launch
@@ -150,13 +231,21 @@ class MainActivity : ComponentActivity() {
                 val tracks = tracksIn(scan.added)
                 scan.added.filter { it.name !in tracks }
             }
-            if (scan.added.isNotEmpty()) refresh()
+            if (scan.added.isNotEmpty()) {
+                refresh()
+                if (storage?.isShowing == true) showStorage()
+            }
+            val toldOver = toldOver.also { toldOver = scan.over }
             when {
                 scan.lost -> toast("BitCaster can no longer open your games folder. Choose it again in + Add.")
                 scan.failed -> toast("Couldn’t add every game from the games folder. Check that there’s space.")
                 scan.skipped > 0 -> toast("Skipped ${scan.skipped} files in the games folder that were too large or damaged.")
+                scan.over > 0 && (asked || games.isNotEmpty() || scan.over != toldOver) ->
+                    toast((if (games.isEmpty()) "" else "Added ${games.size}. ") + "${scan.over} more in the games folder " +
+                        "would go over your ${Storage.limitSize(this@MainActivity, Storage.limit(this@MainActivity))} limit. See Settings → Storage.")
                 games.size == 1 -> toast("Added ${games.first().nameWithoutExtension} from the games folder")
                 games.size > 1 -> toast("Added ${games.size} games from the games folder")
+                asked && scan.over == 0 -> toast("No new games in the ${GameFolder.name(this@MainActivity)} folder.")
             }
         }
     }
@@ -167,13 +256,16 @@ class MainActivity : ComponentActivity() {
             val folder = GameFolder.name(this@MainActivity)
             if (folder == null) {
                 item("Use a games folder", "Adds new games from it each time you open BitCaster", close = true) {
-                    pickFolder.launch(null)
+                    pickFolder.launch(GameFolder.start(this@MainActivity))
                 }
             } else {
-                item("Check $folder", "Adds games new to the folder", close = true) { scanFolder() }
-                item("Change games folder", null, close = true) { pickFolder.launch(null) }
-                item("Stop using $folder", "Games already added stay in the library", close = true) {
-                    lifecycleScope.launch { withContext(Games.io) { GameFolder.forget(this@MainActivity) } }
+                item("Check $folder folder", "Adds any new games in it", close = true) { scanFolder(asked = true) }
+                item("Change games folder", null, close = true) { pickFolder.launch(GameFolder.start(this@MainActivity)) }
+                item("Stop using $folder folder", "Games already added stay in the library", close = true) {
+                    lifecycleScope.launch {
+                        withContext(Games.io) { GameFolder.forget(this@MainActivity) }
+                        showFolder()
+                    }
                 }
             }
             show()
@@ -198,6 +290,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Skins.load(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        copying = savedInstanceState?.getString("copying")?.let(::File)
         filter = Console.entries.find { it.available && it.name == savedInstanceState?.getString("filter") }
         searching = savedInstanceState?.getBoolean("searching") == true
         val root = FrameLayout(this)
@@ -311,6 +404,7 @@ class MainActivity : ComponentActivity() {
         if (searching) search.requestFocus() else top.requestFocus()
         // Only once: a recreated activity would add the shared game again.
         if (savedInstanceState == null) importGames(received(intent))
+        else importGames(BundleCompat.getParcelableArrayList(savedInstanceState, "asking", Uri::class.java).orEmpty())
     }
 
     private fun header() = FrameLayout(this).apply {
@@ -319,6 +413,7 @@ class MainActivity : ComponentActivity() {
             tap {
                 val before = Skins.summary to Skins.color
                 sheet = settings(TiltSensor(this@MainActivity), help = ::howToPlay, controller = ::useAsController,
+                    storage = ::showStorage,
                     restyle = { board?.redraw() }) {
                     requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this@MainActivity))
                     // Panels, cartridges and keys take the new skin when the library is built again.
@@ -388,11 +483,16 @@ class MainActivity : ComponentActivity() {
                 background = housing()
                 setPadding(dp(18), dp(21), dp(18), dp(18))
                 addView(label("Add your first game", 23f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-                addView(label("Choose a backup or homebrew game from your phone.", 15f, muted).apply {
+                firstNote = label("", 15f, muted).apply {
                     gravity = Gravity.CENTER
                     setPadding(dp(6), dp(9), dp(6), dp(19))
-                })
+                }
+                addView(firstNote)
                 addView(hardwareKey("+  Add game", true).apply { tap { addOptions() } }, MATCH_PARENT, dp(54))
+                folderKey = hardwareKey("").apply {
+                    tap { if (GameFolder.uri(this@MainActivity) == null) setUpFolder() else scanFolder(asked = true) }
+                }
+                addView(folderKey, LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
                 addView(hardwareKey("Use this device as a gamepad").apply { tap { useAsController() } },
                     LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
                 addView(label(if (BuildConfig.PS2) "Cartridges, discs, PS2 homebrew and ZIPs" else if (BuildConfig.PSP) ".nes   .gb   .gba   .sfc   .chd   .iso   .cso   .zip" else ".nes   .gb   .gbc   .gba   .sfc   .chd   .cue   .zip", 14f, muted).apply {
@@ -401,6 +501,19 @@ class MainActivity : ComponentActivity() {
                 })
             })
         })
+    }
+
+    /** Says what to do next on the empty library: set up a games folder, or put games in it. */
+    private fun showFolder() {
+        val folder = GameFolder.name(this)
+        firstNote.text = (if (folder == null) "Choose a backup or homebrew game, or set up a folder to put your games in. "
+            else "Put games in your $folder folder and they’re added each time you open the app. ") +
+            "BitCaster keeps its own copy. To save space you can delete the originals, but keep a backup somewhere else."
+        folderKey.text = if (folder == null) "Set up games folder" else "Check $folder folder"
+    }
+
+    private fun setUpFolder() {
+        lifecycleScope.launch { pickFolder.launch(withContext(Games.io) { GameFolder.create(this@MainActivity) }) }
     }
 
     private fun searchTools(initial: String) = LinearLayout(this).apply {
@@ -486,6 +599,8 @@ class MainActivity : ComponentActivity() {
         outState.putString("filter", filter?.name)
         outState.putString("query", search.text.toString())
         outState.putBoolean("searching", searching)
+        outState.putString("copying", copying?.path)
+        outState.putParcelableArrayList("asking", ArrayList(asking))
         super.onSaveInstanceState(outState)
     }
 
@@ -496,6 +611,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         sheet?.dismiss()
+        storage?.dismiss()
         super.onDestroy()
     }
 
@@ -525,6 +641,7 @@ class MainActivity : ComponentActivity() {
         val result = library.page(filter, if (searching) search.text.toString() else null)
         val hasGames = library.isNotEmpty()
         empty.isVisible = !hasGames
+        if (!hasGames) showFolder()
         searchBar.isVisible = hasGames
         addGame.isVisible = !searching
         cancelSearch.isVisible = searching
@@ -555,8 +672,39 @@ class MainActivity : ComponentActivity() {
         sheet = Sheet(this, game.files.game.name, game.console.label).apply {
             if (game.saved) option("Continue", mint) { play(game.files.game, true) }
             option("Play game", if (game.saved) Color.WHITE else mint) { play(game.files.game) }
-            option("Delete game", danger) { confirmDelete(game.files) }
+            // Continues saved progress, so inviting someone never starts the game over.
+            if (!game.console.handheld) item("Play with a friend", "They join with their phone. Only you need the game",
+                close = true) { play(game.files.game, game.saved, friend = true) }
+            moveTarget(game.files.game)?.let { target ->
+                item("Move to ${target.label}", if (game.saved) "Its ${game.console.label} saves won’t carry over" else null, close = true) {
+                    moveGame(game, target)
+                }
+            }
+            option("Delete game", danger) { confirmDelete(game) }
             show()
+        }
+    }
+
+    /** The other system a .chd could be for, or null when there is no doubt. */
+    private fun moveTarget(game: File): Console? {
+        if (!BuildConfig.PS2 || !game.extension.equals("chd", true)) return null
+        val ps2 = DiscCheck.isPs2(game.name) { game.inputStream() }
+        return when (Console.forFile(game)) {
+            Console.PLAYSTATION -> Console.PS2.takeIf { ps2 != false }
+            Console.PS2 -> Console.PLAYSTATION.takeIf { ps2 == null }
+            else -> null
+        }
+    }
+
+    private fun moveGame(game: LibraryGame, target: Console) {
+        lifecycleScope.launch {
+            val result = withContext(Games.io) { runCatching { moveDisc(Games.dir(this@MainActivity), game.files.game) } }
+            refresh()
+            toast(when (result.exceptionOrNull()) {
+                null -> "Moved to ${target.label}."
+                is java.nio.file.FileAlreadyExistsException -> "${target.label} already has a game with that name."
+                else -> "Couldn’t move game."
+            })
         }
     }
 
@@ -579,42 +727,83 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun confirmDelete(files: GameFiles) {
-        sheet = Sheet(this, "Delete ${files.game.name}?", "This also deletes its saves.").apply {
-            option("Cancel", mint) {}
-            option("Delete", danger) {
-                lifecycleScope.launch {
-                    val result = withContext(Games.io) {
-                        runCatching {
-                            files.migrate(Games.list(this@MainActivity))
-                            files.delete()
-                        }
+    /** The game may be the user's only copy, so the warning says so and offers to save it first. */
+    private fun confirmDelete(game: LibraryGame, copied: Boolean = false) {
+        lifecycleScope.launch {
+            val size = withContext(Games.io) { measure(listOf(game)).single().total }
+            sheet = Sheet(this@MainActivity, "Delete ${game.title}?",
+                "This frees ${Storage.size(this@MainActivity, size)} by deleting BitCaster’s copy and your saves. " +
+                    if (copied) "The copy you saved has the game but not your saves."
+                    else "If you no longer have the original file, you’ll need to get the game again.").apply {
+                option("Cancel", mint) {}
+                if (!copied) option("Save a copy first") {
+                    copying = game.files.game
+                    if (cueTracks(game.files.game).isEmpty()) saveCopy.launch(game.files.game.name)
+                    else {
+                        toast("This game has several files. Choose a folder to save them in.")
+                        saveCopies.launch(GameFolder.start(this@MainActivity))
                     }
-                    if (result.isFailure) toast("Couldn’t delete game.")
-                    refresh()
+                }
+                option("Delete game and saves", danger) { delete(game.files) }
+                show()
+            }
+        }
+    }
+
+    private fun copyOut(target: Uri?, copy: (GameFiles, (String, Int) -> Unit) -> Unit) {
+        val game = copying ?: return
+        copying = null
+        if (target == null) return
+        lifecycleScope.launch {
+            val cancelled = AtomicBoolean()
+            val files = Games.files(this@MainActivity, game)
+            val result = working(cancelled) { report ->
+                copy(files, report)
+                runCatching { GameFolder.ignore(this@MainActivity, files.parts()) }
+            }
+            if (result.isSuccess) {
+                toast("Copy saved.")
+                confirmDelete(LibraryGame(files), copied = true)
+            } else toast(if (cancelled.get()) "Copy cancelled. Nothing was deleted."
+                else "Couldn’t save a copy. Nothing was deleted. Check that there’s space.")
+        }
+    }
+
+    private fun delete(files: GameFiles) {
+        lifecycleScope.launch {
+            val result = withContext(Games.io) {
+                runCatching {
+                    files.migrate(Games.list(this@MainActivity))
+                    files.delete()
                 }
             }
-            show()
+            if (result.isFailure) toast("Couldn’t delete game.")
+            refresh()
+            if (storage?.isShowing == true) showStorage()
+        }
+    }
+
+    /** Opens Storage, or updates it if it is open. */
+    private fun showStorage() {
+        lifecycleScope.launch {
+            val (games, free) = withContext(Games.io) { Storage.measure(this@MainActivity) to Storage.free(this@MainActivity) }
+            val open = storage?.takeIf { it.isShowing }
+                ?: StorageSheet(this@MainActivity, { confirmDelete(it) }, { scanFolder() }).also { storage = it }
+            open.show(games, free)
         }
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    private fun chooseFile() {
-        val types = arrayOf("*/*")
-        if (!BuildConfig.PS2) return pick.launch(types)
-        AlertDialog.Builder(this).setTitle("Add games")
-            .setItems(arrayOf("PlayStation 2  ·  ISO, CHD, CSO, ELF", "Other systems")) { _, which ->
-                (if (which == 0) pickPs2 else pick).launch(types)
-            }.show()
-    }
-    private fun play(game: File, resume: Boolean = false) {
+    private fun chooseFile() = pick.launch(arrayOf("*/*"))
+    private fun play(game: File, resume: Boolean = false, friend: Boolean = false) {
         if (searching) {
             filter = null
             setSearch(false)
         }
         startActivity(Intent(this, GameActivity::class.java)
             .putExtra(GameActivity.EXTRA_GAME, game.absolutePath)
-            .putExtra(GameActivity.EXTRA_CONTINUE, resume))
+            .putExtra(GameActivity.EXTRA_CONTINUE, resume)
+            .putExtra(GameActivity.EXTRA_FRIEND, friend))
     }
 }
 
@@ -644,6 +833,7 @@ private const val HELP_PHONE =
         "then Use another phone.\n" +
         "3.  On the controller phone, tap Find host phone and choose the host. Then tap Use controller.\n\n" +
         "Next time, tap Reconnect on the controller phone.\n\n" +
+        "For a quicker start, tap ⋮ on a game, then Play with a friend. It takes the place of step 2.\n\n" +
         "Can't find it? On the controller phone tap Make visible. Then on the host tap the player, " +
         "Pair a new controller, then Show all Bluetooth devices.\n\n" +
         "Still won't connect? Some tablets only accept a phone they connect to themselves. " +

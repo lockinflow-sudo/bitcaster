@@ -142,20 +142,27 @@ internal class SettingsKey(context: Context) : Instrument(context) {
 
 /** The socket stays put as the labeled face sinks behind its lower edge. */
 internal class ContactStrip(context: Context, private val resume: Boolean = false) : FrameLayout(context) {
+    /** Handheld games are smaller than the ones for a console under the TV. */
     private var handheld = false
     /** A disc stands half out of a slot-loading drive, and sinks into it instead of a socket. */
     private var disc = false
     /** How far the disc has gone into the drive, from 0 to 1. */
     private var sink = 0f
+    private var chosen = false
     private val darkTitle = 0xff171329.toInt()
     private val darkBadge = 0xff231b36.toInt()
     private val title = context.label("", 18f, 0xff171329.toInt(), true).apply {
-        maxLines = 1
         isAllCaps = true
+        includeFontPadding = false
+        breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
     }
     private val badge = context.label("", 11f, 0xff231b36.toInt(), true).apply {
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         letterSpacing = .08f
+        includeFontPadding = false
+        maxLines = 1
+        // Long tags lose their middle, so a disc number at the end still shows.
+        ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
     }
     private val play = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -231,31 +238,36 @@ internal class ContactStrip(context: Context, private val resume: Boolean = fals
     private fun Circuit.drive(w: Float, h: Float) {
         box(0f, 0f, w, h, 12f, shader = fade(0f, h, 0xff6f6b85, 0xff3a3752, 0xff1d1b2c))
         box(.6f, .6f, w - 1.2f, h - 1.2f, 12f, if (resume) mint.toLong() else 0xffbab5ce, 1.2f)
-        val inside = OPEN_BOTTOM - OPEN_TOP
-        box(14f, OPEN_TOP, w - 28, inside, 8f, 0xff05050c)
+        val top = if (handheld) 7f else OPEN_TOP
+        val bottom = if (handheld) 15f else OPEN_BOTTOM
+        val middle = if (handheld) 13f else DISC_Y
+        val ry = if (handheld) 6.5f else DISC_RY
+        val hub = if (handheld) .65f else 1f
+        val inside = bottom - top
+        box(14f, top, w - 28, inside, 8f, 0xff05050c)
         // The disc spans the slot, just short of its ends.
         val rx = w / 2 - 20
-        val cy = DISC_Y - sink * (DISC_Y - OPEN_TOP + DISC_RY + 2)
+        val cy = middle - sink * (middle - top + ry + 2)
         c.save()
         // Nothing shows past the back of the opening.
-        c.clipRect(0f, OPEN_TOP, w, h)
+        c.clipRect(0f, top, w, h)
         c.translate(w / 2, cy)
-        c.scale(1f, DISC_RY / rx)
+        c.scale(1f, ry / rx)
         c.drawCircle(0f, 0f, rx, shine)
         c.drawCircle(0f, 0f, rx, ring.apply { strokeWidth = 2.4f; color = 0xffceebfa.toInt() })
         c.drawCircle(0f, 0f, rx - 6, ring.apply { strokeWidth = 2.6f; color = 0x85ffffff.toInt() })
-        dot(0f, 0f, 17f, 0x66ffffff)
-        dot(0f, 0f, 17f, 0x9944416d, 1.5f)
-        dot(0f, 0f, 7f, 0xff1d1b2c)
+        dot(0f, 0f, 17 * hub, 0x66ffffff)
+        dot(0f, 0f, 17 * hub, 0x9944416d, 1.5f)
+        dot(0f, 0f, 7 * hub, 0xff1d1b2c)
         c.restore()
         // The back of the slot is in shadow, so the disc darkens as it goes in.
-        box(14f, OPEN_TOP, w - 28, inside * .75f, 8f, shader = fade(OPEN_TOP, inside * .75f, 0xff05050c, 0x0005050c))
-        line(16f, OPEN_BOTTOM + 1.5f, 30f, OPEN_BOTTOM + 1.5f, 0x55cfcee4, 1f)
-        line(w - 30, OPEN_BOTTOM + 1.5f, w - 16, OPEN_BOTTOM + 1.5f, 0x55cfcee4, 1f)
-        // The drive light.
-        val led = mint.toLong()
-        glow(w - 24, OPEN_BOTTOM + 7, 8f, led and 0x88ffffff)
-        box(w - 31, OPEN_BOTTOM + 6, 14f, 2f, 1f, led)
+        box(14f, top, w - 28, inside * .75f, 8f, shader = fade(top, inside * .75f, 0xff05050c, 0x0005050c))
+        line(16f, bottom + 1.5f, 30f, bottom + 1.5f, 0x55cfcee4, 1f)
+        line(w - 30, bottom + 1.5f, w - 16, bottom + 1.5f, 0x55cfcee4, 1f)
+        // The drive light comes on once the game is chosen.
+        val y = bottom + if (handheld) 4 else 6
+        if (chosen) glow(w - 24, y + 1, 8f, mint.toLong() and 0x88ffffff)
+        box(w - 31, y, 14f, 2f, 1f, if (chosen) mint.toLong() else 0xff17162a)
     }
 
     init {
@@ -264,44 +276,81 @@ internal class ContactStrip(context: Context, private val resume: Boolean = fals
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        socket.layoutParams.width = if (disc) width else if (handheld) (width * .68f).toInt().coerceAtLeast(context.dp(205))
+        socket.layoutParams.width = if (handheld) (width * .68f).toInt().coerceAtLeast(context.dp(205))
             .coerceAtMost(width) else width
-        socket.layoutParams.height = context.dp(if (handheld) 62 else if (disc) DISC_ROW.toInt() else 72)
+        socket.layoutParams.height = context.dp(if (handheld) 62 else if (disc) DISC_ROW else 72)
+        fitTitle()
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
+    private var fitted = ""
+    /** Prints the title as large as its label allows, over as many lines as it needs. */
+    private fun fitTitle() {
+        val margins = face.layoutParams as LayoutParams
+        val wide = socket.layoutParams.width - margins.leftMargin - margins.rightMargin -
+            play.paddingLeft - play.paddingRight - context.dp(48)
+        val high = socket.layoutParams.height - margins.topMargin - margins.bottomMargin -
+            play.paddingTop - play.paddingBottom
+        val key = "$wide $high ${title.text}\n${badge.text}"
+        if (key == fitted || wide <= 0) return
+        fitted = key
+        val across = MeasureSpec.makeMeasureSpec(wide, MeasureSpec.EXACTLY)
+        var small = if (handheld) 9f else 11f
+        badge.textSize = small
+        while (small > 7f && badge.paint.measureText(badge.text.toString()) > wide) {
+            small -= .5f
+            badge.textSize = small
+        }
+        badge.measure(across, MeasureSpec.UNSPECIFIED)
+        val room = high - badge.measuredHeight
+        title.maxLines = Int.MAX_VALUE
+        var size = if (handheld || disc) 15f else 18f
+        while (true) {
+            title.textSize = size
+            title.measure(across, MeasureSpec.UNSPECIFIED)
+            if (title.measuredHeight <= room) return
+            if (size <= 8f) break
+            size -= .5f
+        }
+        title.maxLines = (room / title.lineHeight).coerceAtLeast(1)
+    }
+
     fun bind(game: LibraryGame, launch: () -> Unit, options: () -> Unit) {
-        handheld = game.console == Console.GAME_BOY || game.console == Console.GBA
+        handheld = game.console.handheld
         disc = game.console.disc
         socket.background = if (disc) null else cartridgeSocket
         socket.clipToOutline = !disc
         // On a disc the title is printed on the drive's front panel, under the slot.
-        val below = context.dp(if (disc) PANEL.toInt() else 0)
-        play.setPadding(context.dp(if (disc) 18 else if (handheld) 26 else 35), below, context.dp(2), 0)
-        title.textSize = if (handheld || disc) 15f else 18f
+        val below = context.dp(if (!disc) 0 else if (handheld) 20 else PANEL)
+        // The other margins keep the text off the edges of its label.
+        play.setPadding(context.dp(if (disc) 18 else if (handheld) 26 else 35),
+            if (disc) below else context.dp(6), context.dp(2), context.dp(if (disc) 4 else 6))
         title.setTextColor(if (disc) 0xfff5f2ff.toInt() else darkTitle)
         badge.setTextColor(if (disc) 0xffc4c1d6.toInt() else darkBadge)
         (face.layoutParams as LayoutParams).setMargins(
             context.dp(if (disc) 0 else 4), context.dp(if (disc) 0 else 4),
             context.dp(if (disc) 0 else 4), context.dp(if (disc) 0 else 10))
-        title.text = game.title
-        badge.text = game.badge
-        menu.setTextColor(if (handheld) darkTitle else Color.WHITE)
+        title.text = game.name
+        badge.text = game.details
+        menu.setTextColor(if (handheld && !disc) darkTitle else Color.WHITE)
         (menu.layoutParams as LayoutParams).topMargin = below
         play.contentDescription = (if (resume) "Resume " else "Play ") + game.title + ", " + game.badge
         face.animate().cancel()
         face.translationY = 0f
         sinking?.cancel()
         sink = 0f
+        chosen = false
         play.isEnabled = true
         play.tap {
             play.isEnabled = false
+            chosen = true
             play.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             val done = {
                 if (isAttachedToWindow && isShown && hasWindowFocus()) launch()
                 play.isEnabled = true
                 face.translationY = 0f
                 sink = 0f
+                chosen = false
                 face.invalidate()
             }
             if (disc) {
@@ -353,12 +402,12 @@ internal class ContactStrip(context: Context, private val resume: Boolean = fals
         private const val DISC_Y = 23f
         private const val DISC_RY = 11f
         /** Where the title starts, under the disc. */
-        private const val PANEL = 40f
-        /** A disc and its drive need a taller row than a cartridge. */
-        private const val DISC_ROW = 90f
+        private const val PANEL = 40
+        /** A full-size disc and its drive need a taller row than a cartridge. */
+        private const val DISC_ROW = 90
 
         /** The height, in dp, of a library row or the resume slot, given its height for a cartridge. */
         fun rowHeight(console: Console, cartridge: Int) =
-            if (console.disc) cartridge + (DISC_ROW - 72f).toInt() else cartridge
+            if (console.disc && !console.handheld) cartridge + DISC_ROW - 72 else cartridge
     }
 }

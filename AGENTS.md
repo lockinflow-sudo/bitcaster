@@ -44,7 +44,9 @@ Code is in `app/src/main/java/dev/projectx/arcade/`. The package keeps the proje
 | `MainActivity.kt`, `Library.kt` | Game library |
 | `GameActivity.kt` | Playing, pausing, casting and controllers |
 | `Session.kt`, `CoreGate.kt` | Emulator lifecycle and saves |
-| `Games.kt`, `GameImport.kt`, `GameFiles.kt` | Importing, file types and save names |
+| `Games.kt`, `GameImport.kt`, `GameFiles.kt`, `DiscCheck.kt` | Importing, file types, save names and telling disc systems apart |
+| `Storage.kt`, `StorageSheet.kt` | Space used, the space limit and saving a copy of a game |
+| `ShareApp.kt` | Sending BitCaster itself to another phone |
 | `PadLayout.kt`, `GamepadView.kt` | Button layout, drawing and touch |
 | `Tilt.kt`, `TiltSensor.kt` | Tilt |
 | `ActivePlay.kt`, `ActiveSensor.kt`, `JumpProfile.kt`, `PaceProfile.kt` | Jump and step detection |

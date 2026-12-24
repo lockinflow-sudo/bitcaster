@@ -45,8 +45,8 @@ class GameFolderTest {
     }
 
     @Test fun optionalImagesAreOnlyScannedWhenSupported() {
-        assertEquals(BuildConfig.PSP, FolderEntry.wanted("Game.iso"))
-        assertEquals(BuildConfig.PSP, FolderEntry.wanted("Game.CSO"))
+        assertEquals(BuildConfig.PSP || BuildConfig.PS2, FolderEntry.wanted("Game.iso"))
+        assertEquals(BuildConfig.PSP || BuildConfig.PS2, FolderEntry.wanted("Game.CSO"))
         assertEquals(BuildConfig.PS2, FolderEntry.wanted("Homebrew.elf"))
         assertTrue(FolderEntry.wanted("Original.chd"))
     }

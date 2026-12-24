@@ -3,6 +3,7 @@ package dev.projectx.arcade
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import java.io.File
@@ -19,7 +20,7 @@ internal data class FolderEntry(val id: String, val name: String, val size: Long
     companion object {
         /** Games, and ZIPs that may hold them. */
         fun wanted(name: String) = name.endsWith(".zip", ignoreCase = true) && !name.startsWith('.') ||
-            importName(name)?.let { Console.forFile(File(it))?.available } == true
+            importName(name)?.let { file -> Console.entries.any { it.available && File(file).extension.lowercase() in it.extensions } } == true
     }
 }
 
@@ -42,11 +43,22 @@ internal class FolderRecord(private val file: File) {
     }
 }
 
+private val trackNumber = Regex("""\s*\(Track \d+\)$""", RegexOption.IGNORE_CASE)
+
+/** The same for a .cue sheet and its tracks, which are only worth adding together. */
+internal fun discSet(name: String): String {
+    val extension = name.substringAfterLast('.').lowercase()
+    return if (extension != "cue" && extension != "bin") name
+        else name.substringBeforeLast('.').replace(trackNumber, "").lowercase()
+}
+
 /** What one look through the games folder did. */
 internal data class FolderScan(
     val added: List<File> = emptyList(),
     /** Files that were too large or damaged. They aren't tried again. */
     val skipped: Int = 0,
+    /** Games left out because they would go over the user's space limit. They are tried again next time. */
+    val over: Int = 0,
     /** The folder couldn't be read, or an import failed part way, such as when the phone is full. */
     val failed: Boolean = false,
     /** Android no longer lets BitCaster open the folder, so it was forgotten. */
@@ -69,6 +81,23 @@ internal object GameFolder {
     fun uri(context: Context): Uri? = prefs(context).getString("uri", null)?.let(Uri::parse)
     fun name(context: Context): String? = prefs(context).getString("name", null)
 
+    /** Where the folder picker opens: the current folder, or Download. The top of storage can't be used and can come up empty. */
+    fun start(context: Context): Uri = uri(context)?.let {
+        DocumentsContract.buildDocumentUriUsingTree(it, DocumentsContract.getTreeDocumentId(it))
+    } ?: document("primary:Download")
+
+    /**
+     * Makes Download/BitCaster and returns where to open the picker, so the user only has to allow it. Android 10
+     * doesn't let an app make it this way, so the picker opens in Download there. Call on [Games.io].
+     */
+    fun create(context: Context): Uri {
+        @Suppress("DEPRECATION") // Making a folder in Download needs no permission from Android 11.
+        val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BitCaster")
+        return if (folder.isDirectory || folder.mkdirs()) document("primary:Download/BitCaster") else start(context)
+    }
+
+    private fun document(id: String) = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", id)
+
     /** Call on [Games.io]. A new folder starts a new record, so everything in it is looked at. */
     fun use(context: Context, tree: Uri) {
         context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -77,7 +106,7 @@ internal object GameFolder {
         record(context).clear()
         prefs(context).edit()
             .putString("uri", tree.toString())
-            .putString("name", folderName(context, tree) ?: "Games folder")
+            .putString("name", folderName(context, tree) ?: "games")
             .apply()
     }
 
@@ -90,6 +119,17 @@ internal object GameFolder {
 
     private fun release(context: Context, tree: Uri) {
         runCatching { context.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    /** Copies of [games] saved into the folder aren't new, or a game deleted next would come straight back. Call on [Games.io]. */
+    fun ignore(context: Context, games: List<File>) {
+        val tree = uri(context) ?: return
+        val entries = mutableListOf<FolderEntry>()
+        list(context, tree, DocumentsContract.getTreeDocumentId(tree), 0, entries)
+        val record = record(context)
+        // The picker may have added a number to the name.
+        entries.filter { entry -> games.any { entry.size == it.length() && entry.name.startsWith(it.nameWithoutExtension) } }
+            .forEach(record::remember)
     }
 
     /** Copies in what is new in the folder. Call on [Games.io]. Returns null when there is no folder or a look is under way. */
@@ -116,18 +156,35 @@ internal object GameFolder {
             val library = Games.dir(context)
             val added = mutableListOf<File>()
             var skipped = 0
+            fun named(name: String) = listOf(File(library, name), File(File(library, Console.PS2_FOLDER), name))
+            // The same game added another way isn't copied twice.
+            fun added(entry: FolderEntry) = importName(entry.name)?.let(::named).orEmpty()
+                .any { it.isFile && it.length() == entry.size }
+            val limit = Storage.limit(context)
+            var used = if (limit > 0) Storage.used(context) else 0
+            val needs = if (limit > 0) entries.filter { record.isNew(it) && !added(it) }.groupBy { discSet(it.name) }
+                .mapValues { (_, set) -> set.sumOf { it.size.coerceAtLeast(0) } } else emptyMap()
+            val fits = mutableMapOf<String, Boolean>()
             for (entry in entries) {
                 if (!record.isNew(entry)) continue
-                // The same game added another way isn't copied twice.
-                val same = importName(entry.name)?.let { File(library, it) }
-                if (same != null && same.isFile && same.length() == entry.size) {
+                if (added(entry)) {
                     record.remember(entry)
                     continue
                 }
+                // A PSP ISO that is already here as a CSO takes no more space.
+                val converted = entry.name.endsWith(".iso", true) && File(library, entry.name.dropLast(4) + ".cso").isFile
+                if (limit > 0 && !converted) {
+                    val set = discSet(entry.name)
+                    if (!fits.getOrPut(set) { used + (needs[set] ?: 0) <= limit }) continue
+                }
                 try {
                     val document = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id)
+                    // There may be nobody to ask, so a disc that could be either is PlayStation. The library can move it.
+                    val ps2 = DiscCheck.isPs2(entry.name) { context.contentResolver.openInputStream(document) } == true
                     val input = context.contentResolver.openInputStream(document) ?: continue
-                    added += input.use { GameImport(library).add(entry.name, it, entry.size.takeIf { size -> size > 0 }) }
+                    val games = input.use { GameImport(library).add(entry.name, it, entry.size.takeIf { size -> size > 0 }, ps2) }
+                    added += games
+                    used += games.sumOf(File::length)
                     record.remember(entry)
                 } catch (e: FileNotFoundException) {
                     // Moved or deleted since the folder was listed.
@@ -138,13 +195,13 @@ internal object GameFolder {
                     // A disc for another system must not block later files on every scan.
                     if (e !is ImportTooLarge && e !is ZipException && e !is InvalidPspImage &&
                         e !is InvalidPs2Image && e !is java.io.EOFException) {
-                        return FolderScan(added, skipped, failed = true)
+                        return FolderScan(added, skipped, fits.count { !it.value }, failed = true)
                     }
                     record.remember(entry)
                     skipped++
                 }
             }
-            return FolderScan(added, skipped)
+            return FolderScan(added, skipped, fits.count { !it.value })
         } finally {
             scanning.set(false)
         }

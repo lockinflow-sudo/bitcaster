@@ -21,7 +21,7 @@ private enum class Page(val title: String) {
  */
 internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = Feedback(this),
     active: ActiveSensor = ActiveSensor(this), help: (() -> Unit)? = null,
-    controller: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
+    controller: (() -> Unit)? = null, storage: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
     val sheet = Sheet(this, Page.MENU.title)
     var page = Page.MENU
     var license = License.BITCASTER
@@ -435,6 +435,14 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             if (controller != null) "${savedSummary()}  ·  Use this device as a gamepad" else savedSummary()) {
             // In a game, the only controller setting is the saved list.
             open(if (controller != null) Page.CONTROLLER_MENU else Page.CONTROLLERS)
+        })
+        if (storage != null) sheet.addEntry(entry("Storage", "Space your games use  ·  Limit " +
+            Storage.limit(this).let { if (it == 0L) "off" else Storage.limitSize(this, it) }) {
+            sheet.dismiss()
+            storage()
+        })
+        if (help != null && ShareApp.available(this)) sheet.addEntry(entry("Share BitCaster", ShareApp.detail) {
+            ShareApp.share(this)
         })
         sheet.addEntry(entry(Page.HELP.title,
             if (help != null) "Help  ·  Licenses" else Page.LICENSES.title) { open(Page.HELP) })

@@ -14,8 +14,27 @@ internal class LibraryGame(val files: GameFiles) {
         Console.PSP -> "PSP"
         Console.PS2 -> "PS2"
     }
+    /** The title without its closing tags, such as (USA), which go beside the system instead. */
+    val name: String
+    val details: String
+    init {
+        val (short, tags) = splitTags(title)
+        name = short
+        details = (listOf(badge) + tags).joinToString(" · ")
+    }
     val lastPlayed = if (files.auto.isFile) files.auto.lastModified() else 0L
     val saved get() = lastPlayed > 0L
+}
+
+private val closingTags = Regex("""(\s*(\([^()]*\)|\[[^\[\]]*]))+\s*$""")
+private val tag = Regex("""\(([^()]*)\)|\[([^\[\]]*)]""")
+
+/** Splits "Game (USA) (Disc 1)" into "Game" and its tags. A name made only of tags stays whole. */
+internal fun splitTags(title: String): Pair<String, List<String>> {
+    val end = closingTags.find(title) ?: return title to emptyList()
+    if (end.range.first == 0) return title to emptyList()
+    return title.substring(0, end.range.first) to
+        tag.findAll(end.value).map { it.groupValues[1] + it.groupValues[2] }.filter { it.isNotBlank() }.toList()
 }
 
 internal data class LibraryPage(val resume: LibraryGame?, val shelf: List<LibraryGame>)

@@ -4,6 +4,7 @@ import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.provider.Settings
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -14,6 +15,7 @@ import android.text.format.DateUtils
 import android.view.*
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.swordfish.libretrodroid.GLRetroView
@@ -135,6 +137,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         if (seconds > 0) toast("On the controller phone, tap Find host phone now.")
         else toast("Visibility canceled.")
     }
+    /** Opened with Play with a friend, until play starts. Kept when the game moves to a TV. */
+    private var inviting = false
+    private val nearby = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) turnOnBluetooth()
+    }
+    private val bluetooth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     private var joining: Int? = null
     private var page: ControllersPage = ControllersPage.All
     private var expected: Int? = null
@@ -202,6 +210,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         input.registerInputDeviceListener(devices, main)
         updateControllers()
         phoneChosen = savedInstanceState?.getBoolean("phone") ?: false
+        inviting = players.ports.last > 0 &&
+            (savedInstanceState?.getBoolean("friend") ?: intent.getBooleanExtra(EXTRA_FRIEND, false))
         sessionStart = savedInstanceState?.getLong("session") ?: SystemClock.elapsedRealtime()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -298,6 +308,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 }
                 syncPlayback()
                 recheck()
+                invite()
                 while (isActive && console.recoveryIntervalMs > 0) {
                     delay(console.recoveryIntervalMs)
                     if (playing) core.refresh()
@@ -329,6 +340,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("phone", phoneChosen)
+        outState.putBoolean("friend", inviting)
         outState.putBoolean("fourScore", fourScore)
         if (::players.isInitialized) for (p in players.ports) {
             outState.putString("pad$p", players.descriptor(p))
@@ -348,6 +360,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         syncPlayback()
         touchBrightness()
         recheck()
+        invite()
     }
 
     override fun onPause() {
@@ -453,6 +466,25 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         showPlayers(direct = true)
     }
 
+    /** Goes straight to connecting the other phone, or to the players if P2 is already here. */
+    private fun invite() {
+        if (!inviting) return
+        pauseFor {
+            sheetHasTv = Tv.find(this) != null
+            val open = players.name(1) == null
+            showPlayers(direct = true, first = if (open) ControllersPage.Phone(1) else ControllersPage.All)
+            // The other phone looks for this one by name, and Linked Play needs the same access.
+            if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+                nearby.launch(BLUETOOTH_CONNECT)
+            else turnOnBluetooth()
+        }
+    }
+
+    private fun turnOnBluetooth() {
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (!adapter.isEnabled) runCatching { bluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+    }
+
     private fun pauseFor(show: () -> Unit) {
         if (!playing || !::core.isInitialized || !core.ready) return
         paused = true
@@ -463,6 +495,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun resumeGame() {
+        inviting = false
         paused = false
         syncPlayback()
         hideBars()
@@ -521,6 +554,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun showPause() {
+        inviting = false
         val connected = Tv.find(this)
         sheetHasTv = connected != null
         val last = files.quick.lastModified()
@@ -603,7 +637,9 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         val connected = input.gamepads()
         val kinds = pairedKinds()
         val guests = 1..minOf(players.ports.last, if (fourScore) 3 else 1)
-        val target = expected?.takeIf { SystemClock.elapsedRealtime() < expectedUntil && it < seatCount }
+        // The phone page waits as long as it's open. A friend may be installing BitCaster first.
+        val waiting = multiplayer != null && page is ControllersPage.Phone
+        val target = expected?.takeIf { (waiting || SystemClock.elapsedRealtime() < expectedUntil) && it < seatCount }
         if (target == null) expected = null
         if (players.update(connected, guests, target) { kind(it, kinds) != Kind.GAMEPAD }) {
             expected = null
@@ -626,11 +662,11 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     /** How many seats the game has now. NES has four only with the Four Score on. */
     private val seatCount get() = if (fourScore) 4 else minOf(players.ports.last + 1, 2)
 
-    private fun showPlayers(direct: Boolean = false) {
+    private fun showPlayers(direct: Boolean = false, first: ControllersPage = ControllersPage.All) {
         val dialog = Sheet(this, "Controllers")
         sheet = dialog
         multiplayer = dialog
-        page = ControllersPage.All
+        page = first
         dialog.setOnDismissListener {
             if (multiplayer === dialog) {
                 multiplayer = null
@@ -819,13 +855,17 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 expect(p)
                 page("Add a phone as P${p + 1}")
                 control(label("On the other phone, open BitCaster and tap:\n1.  Use this device as a gamepad\n2.  Start controller\n" +
-                    "3.  Find host phone, then choose ${hostName()}", 15f).apply {
-                    maxLines = 8
+                    "3.  Find host phone, then choose ${hostName()}" +
+                    if (saved.all().any { it.kind != Kind.GAMEPAD }) "\n\nPlayed together before? Tap Reconnect there instead." else "", 15f).apply {
+                    maxLines = 10
                     setLineSpacing(0f, 1.25f)
                     setPadding(dp(10), 0, dp(10), dp(8))
                 })
                 item("Make ${thisDevice.lowercase()} visible", "Only if the other phone can’t find it") {
                     hostVisibility.request()
+                }
+                if (ShareApp.available(this@GameActivity)) item("Share BitCaster", ShareApp.detail) {
+                    ShareApp.share(this@GameActivity)
                 }
                 option("Cancel", close = false) {
                     expected = null
@@ -1032,6 +1072,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     companion object {
         const val EXTRA_GAME = "game"
         const val EXTRA_CONTINUE = "continue"
+        const val EXTRA_FRIEND = "friend"
     }
 }
 

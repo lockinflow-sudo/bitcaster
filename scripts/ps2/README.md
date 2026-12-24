@@ -100,5 +100,5 @@ exited twice each with the same homebrew program as ELF, ISO and CSO v1.
 
 Generate a test file for BitCaster with
 `python3 scripts/ps2/probe.py .tmp/ps2/BitCasterTest.elf`. Import it via
-**+ Add → PlayStation 2**. Check that the orange marker advances, save, restart,
+**+ Add → Choose files**. Check that the orange marker advances, save, restart,
 load the earlier position, then exit to the library and resume.
