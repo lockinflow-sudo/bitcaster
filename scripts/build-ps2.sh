@@ -43,5 +43,5 @@ cmake -S "$src" -B "$build" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.too
 cmake --build "$build" --target play_libretro -j "$jobs"
 "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-unneeded \
     -o "$out/libplay_libretro_android.so" "$build/Source/ui_libretro/play_libretro_android.so"
-cp "$src/License.txt" .tmp/ps2/
+python3 scripts/notices.py play "$src" .tmp/ps2/License.txt
 scripts/ps2/frontend.sh "$abi"

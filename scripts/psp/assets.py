@@ -18,8 +18,3 @@ with ZipFile(pack, "w") as archive:
             name = path.relative_to(assets).as_posix()
             archive.writestr(ZipInfo(name), path.read_bytes(), ZIP_DEFLATED)
 (dest / "psp.version").write_text(sha256(pack.read_bytes()).hexdigest())
-notices = ("LICENSE.TXT", "ext/ffmpeg/COPYING.LGPLv2.1", "ext/ffmpeg/README.md")
-(dest / "licenses").mkdir(exist_ok=True)
-gpl = Path("app/src/main/assets/licenses/gpl-2.0.txt").read_text()
-(dest / "licenses/ppsspp.txt").write_text(gpl + "\n\n" + "\n\n".join(
-    (source / item).read_text() for item in notices))

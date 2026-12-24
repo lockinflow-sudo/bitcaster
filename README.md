@@ -6,7 +6,7 @@
 
 ![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
 
-BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES and PlayStation games. Optional builds add PSP and experimental PlayStation 2 support. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
+BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStation and PSP games, with experimental PlayStation 2 support. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 
 > BitCaster is an early project. It runs on Android phones and tablets, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
@@ -19,15 +19,15 @@ BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES and PlaySt
 
 ## Install
 
-1. On your Android device, [download BitCaster 0.3.0](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.0/BitCaster-0.3.0.apk).
+1. On your Android device, [download BitCaster 0.3.1](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.1/BitCaster-0.3.1.apk).
 2. Open it and allow installs from your browser if Android asks.
 3. Open BitCaster and add a game.
 
 To update later, tap the version number at the bottom of **Settings**. It opens the latest release in your browser. Install it over the top to keep your games and saves.
 
-To show the game on a second phone with [Linked Play](docs/playing.md#linked-play-preview), get [BitCaster 0.3.0 with Linked Play](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.0/BitCaster-0.3.0-linked-play.apk) instead. It needs Android 13 or newer, and it asks for network access to send the picture over your Wi-Fi.
+To show the game on a second phone with [Linked Play](docs/playing.md#linked-play-preview), get [BitCaster 0.3.1 with Linked Play](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.1/BitCaster-0.3.1-linked-play.apk) instead. It needs Android 13 or newer, and it asks for network access to send the picture over your Wi-Fi.
 
-You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).
+You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. PSP and PlayStation 2 games need a fast phone. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).
 
 ## Bring your own ROMs
 
@@ -45,8 +45,8 @@ Tap **+ Add**, then **Choose files** to pick games, or **Use a games folder** to
 | Game Boy Advance | `.gba` |
 | SNES | `.sfc`, `.smc` |
 | PlayStation | `.cue` with its `.bin` tracks (pick them together), `.bin`, `.chd`, `.pbp` |
-| PSP (optional) | `.iso`, `.cso` |
-| PlayStation 2 (optional) | `.iso`, `.chd`, `.cso`, `.elf` |
+| PSP | `.iso`, `.cso` |
+| PlayStation 2 (experimental) | `.iso`, `.chd`, `.cso`, `.elf` |
 | Several games at once | `.zip` |
 
 BitCaster copies each game into its own storage and leaves your original alone. A game you delete in BitCaster isn't added again from the games folder. **Uninstalling BitCaster deletes its copies and your saves.**
@@ -93,7 +93,7 @@ scripts/fetch-cores.sh            # downloads and checks the emulator cores
 
 Your build installs as **BitCaster Dev**, beside the released app. It keeps its own games and saves. To run it in an emulator on your computer, add `-Pemulator`.
 
-For the combined ARM64 build, follow the [PSP](docs/cores.md#optional-psp-edition) and [PS2](docs/cores.md#optional-playstation-2-edition) setup instructions, then run `./gradlew -Ppsp -Pps2 :app:assembleDebug`. Add `-PlinkedPlay` for Linked Play on Android 13 or newer.
+The released app also includes PSP and PlayStation 2. To build those in, follow the [PSP](docs/cores.md#psp) and [PS2](docs/cores.md#playstation-2) setup instructions, then run `./gradlew -Ppsp -Pps2 :app:assembleDebug`. Add `-PlinkedPlay` for Linked Play on Android 13 or newer.
 
 **Using a coding agent?** Point it at this repo. [AGENTS.md](AGENTS.md) tells it how to build, change and test BitCaster. Try: *"Fork BitCaster, get it running on my device and fix the button layout."*
 

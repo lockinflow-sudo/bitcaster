@@ -1,6 +1,6 @@
 # Experimental Play! core
 
-The [optional BitCaster build](../../docs/cores.md#optional-playstation-2-edition)
+The [optional BitCaster build](../../docs/cores.md#playstation-2)
 uses this core with the patched LibretroDroid frontend. For a standalone Android
 smoke test, use the probe below. It uses the stock frontend and no save states.
 From the repository root on Linux with the Android SDK, NDK 29.0.14206865, JDK 21,
@@ -30,8 +30,8 @@ disc or ELF. The patch uses the frontend's private save directory, skips the sta
 Android app's Java VM hooks and unbinds the presentation vertex array and
 buffer before handing control back to LibretroDroid. It is specific to this
 offline libretro target. Do not apply it to the standalone Android emulator.
-The probe includes upstream Play!'s BSD 2-Clause notice. Check all bundled
-dependency licenses before distribution.
+`scripts/notices.py` collects the notices of Play! and the libraries linked into it.
+Check its list when you update Play!.
 
 ## PS2 display regression test
 

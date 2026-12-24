@@ -110,7 +110,7 @@ Open **Settings → Gameplay → Vibration** on the home screen or while paused.
 
 ## Game slot and shelf
 
-- Swipe the controller carousel or tap a neighboring system to choose All systems, NES, Game Boy, SNES, PlayStation or GBA. PSP and PS2 appear in builds that include their cores. Game Boy includes Game Boy Color. GBA games have A and B, plus L and R above them, and play in either orientation. SNES and PlayStation games play in landscape, with four face buttons and shoulder keys. For a PlayStation game with a `.cue` file, select the `.cue` and all its `.bin` files together in **+ Add**. The library shows the game once, and deleting it removes its tracks. Search covers all systems, including the cartridge in the slot.
+- Swipe the controller carousel or tap a neighboring system to choose All systems, NES, Game Boy, SNES, PlayStation or GBA. PSP and PS2 appear in the released app and in builds that include their cores. Game Boy includes Game Boy Color. GBA games have A and B, plus L and R above them, and play in either orientation. SNES and PlayStation games play in landscape, with four face buttons and shoulder keys. For a PlayStation game with a `.cue` file, select the `.cue` and all its `.bin` files together in **+ Add**. The library shows the game once, and deleting it removes its tracks. Search covers all systems, including the cartridge in the slot.
 - **PRESS TO RESUME** shows the newest autosave for your selected system, or the most recent one overall in All systems. It appears only after a game has an autosave.
 - BitCaster compresses manual save states and autosaves on every system. Existing states still load and switch to the compressed format the next time you save to that slot. Older builds can't read compressed states. In-game battery saves keep their original format.
 - **SHELFED** counts the remaining games, sorted alphabetically. Press a cartridge to start with its battery save. Use **⋮** to continue an older autosave or delete a game and its saves after confirmation. The confirmation can save a copy of the game first, in case you no longer have the original. The copy doesn't include saves. A PSP game comes back as a `.cso` file, which BitCaster can add again.
@@ -121,7 +121,7 @@ Open **Settings → Gameplay → Vibration** on the home screen or while paused.
 
 ## PlayStation 2 (experimental)
 
-In a PS2-enabled build, add an ISO, CHD, CSO v1 or homebrew ELF like any other
+Add an ISO, CHD, CSO v1 or homebrew ELF like any other
 game. BitCaster looks inside the file to find its system. A CHD made from a CD
 can be a PlayStation or a PS2 game, so BitCaster asks before copying it. The
 games folder doesn't ask and adds those as PlayStation. If a CHD is on the wrong

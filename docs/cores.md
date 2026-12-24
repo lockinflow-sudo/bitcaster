@@ -18,15 +18,19 @@ For a trimmed ARM64 build, run `scripts/build-cores.sh` and add `-PcustomCores` 
 This selects the five locally built cores and the LibretroDroid build with both
 state and SRAM ownership fixes. It can be combined with `-Ppsp` and `-Pps2`.
 
-## Optional PSP edition
+## PSP
 
-[Build the arm64 PSP edition](psp-plan.md#building) with `scripts/build-psp.sh` and `-Ppsp`. It builds [PPSSPP at 161d8cf](https://github.com/hrydgard/ppsspp/tree/161d8cfd7f0f7b5327a786b1db1f9cd28ab36866) (GPL-2.0 or later) and the native part of [LibretroDroid at 8835c30](https://github.com/Swordfish90/LibretroDroid/tree/8835c3098514390a271e36983957f7bb5f40abf1) with [local patches](../scripts/psp/). The build generates PSP license text and offline assets alongside the libraries. Keep generated files out of Git.
+Releases from 0.3.1 include PSP. A build of your own needs these steps.
+
+[Build the arm64 PSP edition](psp-plan.md#building) with `scripts/build-psp.sh` and `-Ppsp`. It builds [PPSSPP at 161d8cf](https://github.com/hrydgard/ppsspp/tree/161d8cfd7f0f7b5327a786b1db1f9cd28ab36866) (GPL-2.0 or later) and the native part of [LibretroDroid at 8835c30](https://github.com/Swordfish90/LibretroDroid/tree/8835c3098514390a271e36983957f7bb5f40abf1) with [local patches](../scripts/psp/). The build generates offline assets alongside the libraries. Keep generated files out of Git.
 
 ## Snes9x is non-commercial
 
 Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Help and about → Licenses**.
 
-The texts are in [assets/licenses](../app/src/main/assets/licenses) and the list is in `Licenses.kt`. When you add or update a core or library, update both.
+PPSSPP and Play! are built from many libraries. Their build scripts collect every notice with [notices.py](../scripts/notices.py). When you update either one, check that its list still matches what gets compiled in.
+
+The other texts are in [assets/licenses](../app/src/main/assets/licenses) and the list is in `Licenses.kt`. When you add or update a core or library, update both.
 
 ## 32-bit tablets
 
@@ -55,7 +59,9 @@ mGBA has a built-in replacement BIOS, so GBA games run without one. BitCaster do
 
 PCSX ReARMed has a built-in replacement BIOS, so PlayStation games run without one. A few games need a real BIOS. BitCaster doesn't come with one and never downloads one. It's copyrighted, so it has to be copied from a console you own.
 
-## Optional PlayStation 2 edition
+## PlayStation 2
+
+Releases from 0.3.1 include PlayStation 2. A build of your own needs these steps.
 
 Build the [Play! libretro core](../scripts/ps2/README.md) after fetching the standard cores.
 The Android build uses JDK 21, SDK 36 and NDK 29.0.14206865. On Linux, run
@@ -69,5 +75,5 @@ For an x86_64 emulator, run `scripts/build-ps2.sh x86_64` and use both
 `-Pps2 -Pemulator`. That APK contains x86_64 libraries only. To include PSP on
 ARM64, also run the PSP build script and pass `-Ppsp -Pps2` to Gradle.
 The PS2 build reuses the LibretroDroid state buffer fix, includes Play!'s
-BSD 2-Clause notice and needs no external BIOS. Keep generated cores in
-`.tmp/`. The standard APK excludes Play! and its license asset.
+notices and needs no external BIOS. Keep generated cores in
+`.tmp/`. A build without `-Pps2` excludes Play! and its license asset.
