@@ -14,7 +14,7 @@ In the GitHub app, use the links above. The app can't download files from the fi
 
 ![Two robots jumping over crates and a patrol bot on Relay Ridge](../docs/images/relay-ridge.png)
 
-Play solo or invite a second player. Put your gamepad in pairing mode, open **Pause → Controllers**, tap **P2**, then **Pair a new controller** and select it in the Android picker. You can also plug in a USB controller, or use another phone as the gamepad. Resume and press A on that controller to join. Leave Four Score off. P1 starts purple and P2 starts yellow.
+Play solo or invite a second player. Put your gamepad in pairing mode, open **Pause → Controllers**, tap **P2**, then **Pair a new controller** and select it in the Android picker. You can also use another phone as the gamepad. Resume and press A on that controller to join. Leave Four Score off. P1 starts purple and P2 starts yellow.
 
 The input rows at the top light up separately. Try walking in opposite directions and jumping at different times. Either robot can lead the camera. A robot that falls behind gets a lift back into view.
 

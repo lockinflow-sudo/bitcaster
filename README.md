@@ -4,9 +4,11 @@
 
 **Bring your own ROMs. Play them on your Android device, or cast to a TV and use the device as the controller.**
 
+**[See what it does](https://lockinflow-sudo.github.io/bitcaster/)**
+
 ![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
 
-BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStation and PSP games, with experimental PlayStation 2 support. You can use touch, a Bluetooth or USB controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
+BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStation, PlayStation 2 and PSP games. You can use touch, a Bluetooth controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 
 > BitCaster is an early project. It runs on Android phones and tablets, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
@@ -19,13 +21,15 @@ BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStati
 
 ## Install
 
-1. On your Android device, [download BitCaster 0.3.1](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.1/BitCaster-0.3.1.apk).
+1. On your Android device, download the version for your Android:
+   - **Android 13 or newer:** [BitCaster](https://github.com/lockinflow-sudo/bitcaster/releases/latest/download/BitCaster.apk). It includes [Linked Play](docs/playing.md#linked-play-preview), which shows the game on a second phone.
+   - **Android 10 to 12:** [BitCaster for Android 10](https://github.com/lockinflow-sudo/bitcaster/releases/latest/download/BitCaster-Android-10.apk). It has everything except Linked Play.
 2. Open it and allow installs from your browser if Android asks.
 3. Open BitCaster and add a game.
 
 To update later, tap the version number at the bottom of **Settings**. It opens the latest release in your browser. Install it over the top to keep your games and saves.
 
-To show the game on a second phone with [Linked Play](docs/playing.md#linked-play-preview), get [BitCaster 0.3.1 with Linked Play](https://github.com/lockinflow-sudo/bitcaster/releases/download/v0.3.1/BitCaster-0.3.1-linked-play.apk) instead. It needs Android 13 or newer, and it asks for network access to send the picture over your Wi-Fi.
+The Android 13 version asks for network access, to send the picture to the second phone over your Wi-Fi. The part that runs games can't use it. The Android 10 version never asks for it and also works on newer phones, so pick that one if you'd rather not allow it. Either installs over the other.
 
 You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. PSP and PlayStation 2 games need a fast phone. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).
 
@@ -46,7 +50,7 @@ Tap **+ Add**, then **Choose files** to pick games, or **Use a games folder** to
 | SNES | `.sfc`, `.smc` |
 | PlayStation | `.cue` with its `.bin` tracks (pick them together), `.bin`, `.chd`, `.pbp` |
 | PSP | `.iso`, `.cso` |
-| PlayStation 2 (experimental) | `.iso`, `.chd`, `.cso`, `.elf` |
+| PlayStation 2 | `.iso`, `.chd`, `.cso`, `.elf` |
 | Several games at once | `.zip` |
 
 BitCaster copies each game into its own storage and leaves your original alone. A game you delete in BitCaster isn't added again from the games folder. **Uninstalling BitCaster deletes its copies and your saves.**
@@ -108,7 +112,7 @@ What we'd like to tackle next:
 - Better support for more devices, TVs and controllers
 - [Smartwatches as controllers](docs/smartwatch.md)
 - [More consoles](docs/adding-a-console.md)
-- [An iPhone and iPad version](docs/apple.md)
+- [An iPhone and iPad version](docs/apple.md), already in development
 
 ## More
 

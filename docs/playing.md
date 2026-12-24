@@ -24,7 +24,7 @@ The phone always controls P1. A gamepad in P1 shares it with the touchscreen, so
 - **Remove or disconnect** — Tap a connected seat. **Remove from game** keeps the controller connected but out of the game until you choose it again. **Disconnect controller** opens Android’s Bluetooth settings. A phone used as a controller disconnects at once.
 - **Three or four players** — Choose **Use 3–4 players** for a compatible NES game. Choose **Use two players** to turn the adapter off.
 
-Android’s picker needs Location services turned on, but the standard build doesn’t request location or internet access. If the picker is unavailable, use the **Bluetooth settings** fallback. Controllers already paired with Android and USB gamepads work without granting Nearby devices access.
+Android’s picker needs Location services turned on, but the standard build doesn’t request location or internet access. If the picker is unavailable, use the **Bluetooth settings** fallback. Controllers already paired with Android work without granting Nearby devices access.
 
 The host’s top bar shows connected players next to P1. The badges stay visible between turns. The game decides whose turn it is.
 
@@ -57,7 +57,7 @@ Controller mode requires Android’s Bluetooth HID Device profile. Some phones d
 
 ## Linked Play preview
 
-For two Android 13 or newer phones, install the **Linked Play** APK from the [releases page](https://github.com/lockinflow-sudo/bitcaster/releases) on both. To build it yourself, add `-PlinkedPlay` to the Gradle command. It asks for network access, which Android requires even for a phone on the same Wi-Fi. Only the part of BitCaster that shares the picture can use it. The part that runs games can't. Only the host needs the NES, SNES, PlayStation or PlayStation 2 game. Bluetooth carries the controls and invitation. The game picture travels over local Wi-Fi. Sound stays on the host.
+For two Android 13 or newer phones, install [BitCaster for Android 13](https://github.com/lockinflow-sudo/bitcaster/releases/latest/download/BitCaster.apk) on both. To build it yourself, add `-PlinkedPlay` to the Gradle command. It asks for network access, which Android requires even for a phone on the same Wi-Fi. Only the part of BitCaster that shares the picture can use it. The part that runs games can't. Only the host needs the NES, SNES, PlayStation or PlayStation 2 game. Bluetooth carries the controls and invitation. The game picture travels over local Wi-Fi. Sound stays on the host.
 
 1. Connect both phones to the same private Wi-Fi network. On the host, open **Controllers** and connect the other phone as **P2** using the steps above.
 2. After P2 confirms **Use controller**, tap **Start Linked Play** in **Controllers** on the host. The host resumes the game.
@@ -119,7 +119,7 @@ Open **Settings → Gameplay → Vibration** on the home screen or while paused.
 - Use **+ Add → Use a games folder** to choose a folder. BitCaster copies in the games in it, up to four subfolders deep, including those in ZIPs, and adds new ones each time you open the app. Android doesn't allow the top of internal storage or the Download folder itself, so make a folder such as `Download/Games`. When the library is empty, **Set up games folder** makes `Download/BitCaster` for you (on Android 10, make it in the picker). BitCaster keeps its own copy of each game, so to save space you can delete the originals. Keep a backup somewhere else, because uninstalling BitCaster deletes its copies. Files that are too large or damaged are skipped and not tried again. A game deleted in BitCaster isn't added again. Open **+ Add** to check the folder now, change it or stop using it. Games already added stay.
 - Share a game to BitCaster, or open it with BitCaster from a file manager, to add it. A single game starts right away.
 
-## PlayStation 2 (experimental)
+## PlayStation 2
 
 Add an ISO, CHD, CSO v1 or homebrew ELF like any other
 game. BitCaster looks inside the file to find its system. A CHD made from a CD
@@ -136,5 +136,5 @@ incompatible with Play!.
 Use the two touch sticks or a physical controller. The core supports two players.
 Use a physical pad for L3 and R3. Pause to save or load a state. Exiting to
 the library creates a separate autosave. PS2 games share virtual memory cards,
-which are kept when you delete a game. Save in-game as well while PS2 support
-is experimental.
+which are kept when you delete a game. Save in-game as well as with
+states.

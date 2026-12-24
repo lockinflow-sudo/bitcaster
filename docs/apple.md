@@ -1,27 +1,16 @@
 # BitCaster on Apple devices
 
-There's no iPhone, iPad or Mac version yet. This is a starting point for anyone who wants to build one.
+An iPhone and iPad version is in development in [`ios/`](../ios/README.md). It isn't available to download yet. You can build it yourself with Xcode, and there's a Mac version for testing.
 
-It would be a new app based on this one. The Android screens and LibretroDroid, the library that runs the cores, don't work on Apple devices.
+It plays NES, Game Boy and Game Boy Color games, and has been tried on a real iPhone with [Robot Hop](../demo/README.md), including tilt and Active Play. The [iOS README](../ios/README.md) explains how to build it and lists what has been tested.
+
+It's a separate app, because the Android screens and LibretroDroid, the library that runs the cores, don't work on Apple devices.
 
 **Found a better way? Use it.** This page is a suggestion, not a set of rules. The firm parts only apply to a version you want merged here: the same cores, no commercial games and never losing a save. If you have a better idea for one of those, tell us in [Discussions](https://github.com/lockinflow-sudo/bitcaster/discussions) first.
 
-## What carries over
-
-| Part | On Apple devices |
-| --- | --- |
-| Emulator cores | FCEUmm and Gambatte also build for iOS. See [below](#use-the-same-cores) |
-| Button layout | Translate `PadLayout.kt` to Swift. It's plain math, with tests in `ArcadeTest.kt` |
-| Tilt, jumps and steps | Translate `Tilt.kt`, `ActivePlay.kt`, `JumpProfile.kt` and `PaceProfile.kt`, along with their tests |
-| Design and icon | Reuse from `design/` |
-| Screens, video, sound, import and saves | Write new |
-| Casting | Write new. AirPlay can show the game on the TV while the phone shows the controls |
-
-Code is in `app/src/main/java/dev/projectx/arcade/`.
-
 ## Use the same cores
 
-To be merged here, an Apple version needs to use FCEUmm and Gambatte at the exact commits in [cores.md](cores.md), built from source. Don't download whatever build is newest.
+To be merged here, the Apple version needs to use FCEUmm and Gambatte at the exact commits in [cores.md](cores.md), built from source. Don't download whatever build is newest.
 
 - Games behave the same on every device, and saves have the best chance of moving between them.
 - Everyone can see exactly which code is in the app.
@@ -29,19 +18,17 @@ To be merged here, an Apple version needs to use FCEUmm and Gambatte at the exac
 
 If a core needs a fix to build for Apple, keep the change small and include it in the repo. In your own fork, the choice is yours.
 
-## Where to start
+## Where to help
 
-Fork the repo and work in an `ios/` folder, without changing the Android app. Start small:
+- **Try it on your iPhone or iPad** and tell us how it runs.
+- **Test what hasn't been tested yet:** rumble, controllers, and AirPlay to a real TV.
+- **Add a console.** Game Boy Advance, SNES and PlayStation play on Android but not on Apple devices yet.
 
-1. Import a `.nes` file. [Robot Hop](../demo/README.md), our test game, is a good first one.
-2. Play it with on-screen controls and sound.
-3. Save, close the app and resume.
-
-Get that working on a real iPhone before adding Game Boy, AirPlay, tilt or Active Play.
+Work in the `ios/` folder, without changing the Android app.
 
 Using a coding agent? Try:
 
-> Fork lockinflow-sudo/bitcaster and read AGENTS.md and docs/apple.md. Build a native iPhone version in Swift in an `ios/` folder, without changing the Android app. Do the three starting steps first and get them working on my iPhone.
+> Fork lockinflow-sudo/bitcaster and read AGENTS.md, docs/apple.md and ios/README.md. Build the iPhone app in `ios/`, get Robot Hop working on my iPhone, and report what you tested.
 
 ## Keep the same promises
 
