@@ -446,8 +446,8 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             sheet.dismiss()
             storage()
         })
-        if (help != null && ShareApp.available(this)) sheet.addEntry(entry("Share BitCaster", ShareApp.detail) {
-            ShareApp.share(this)
+        if (help != null) sheet.addEntry(entry("Share BitCaster", ShareApp.DETAIL) {
+            ShareApp.open(this)
         })
         sheet.addEntry(entry(Page.HELP.title,
             if (help != null) "Help  ·  Licenses" else Page.LICENSES.title) { open(Page.HELP) })

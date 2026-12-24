@@ -36,7 +36,11 @@ SNES, PlayStation and PlayStation 2 support two players. The controller phone sw
 
 **The quick way:** on the host, tap **⋮** on an NES, SNES, PlayStation or PlayStation 2 game, then **Play with a friend**. The game opens, continuing any saved progress, and goes straight to connecting the other phone as P2. Once it joins, tap **Start Linked Play** to show the game there too, if both phones have a Linked Play build, or tap **Resume**. The full steps are below.
 
-**If your friend doesn’t have BitCaster:** tap **Share BitCaster** on that screen, or in the library’s settings, and choose Quick Share or another way to send it. Your friend opens the file, allows the install if Android asks, and installs it. It’s the same version you have, without your games or saves. No internet is needed with a nearby option such as Quick Share. The other phone needs Android 10 or newer, or Android 13 for a Linked Play build. BitCaster Dev builds don’t show this button, because the released app can’t update them.
+**If your friend doesn’t have BitCaster:** tap **Share BitCaster** on that screen, or in the library’s settings. There are three ways:
+
+- **QR code** — Your friend scans it with their camera. It opens the [BitCaster page](https://lockinflow-sudo.github.io/bitcaster/), which offers the right download for their phone.
+- **Share a link** — Sends the same page in a message or another app.
+- **Send the app** — Sends the version you have, without your games or saves. Choose Quick Share or another way to send it. Your friend opens the file, allows the install if Android asks, and installs it. No internet is needed with a nearby option such as Quick Share. The other phone needs Android 10 or newer, or Android 13 for a Linked Play build. BitCaster Dev builds don’t offer this one, because the released app can’t update them.
 
 Install this build of BitCaster on both phones. Only the host needs the NES, SNES, PlayStation or PlayStation 2 game. You can keep playing on the host screen or cast to a TV. The guest acts as a standard Bluetooth gamepad, so the phones don’t need to share a Wi-Fi network.
 

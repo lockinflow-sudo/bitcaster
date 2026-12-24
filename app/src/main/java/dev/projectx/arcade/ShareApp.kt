@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.view.Gravity
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -13,18 +15,48 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
-/** Sends this copy of BitCaster to another phone through Android's share menu. Games and saves aren't included. */
+/**
+ * Ways to give BitCaster to a friend: a QR code or link to its web page, or this copy of the app through Android's
+ * share menu. Games and saves aren't included.
+ */
 internal object ShareApp {
     private const val TYPE = "application/vnd.android.package-archive"
+    /** The page picks the right download for the friend's phone. [QrCode] holds the same address. */
+    const val PAGE = "https://lockinflow-sudo.github.io/bitcaster/"
+    const val DETAIL = "QR code, link or the app itself"
     private var busy = false
 
-    val detail get() = "For a friend without it  ·  Android ${if (BuildConfig.LINKED_PLAY) 13 else 10} or newer"
+    fun open(owner: ComponentActivity) {
+        val sheet = Sheet(owner, "Share BitCaster", "Your friend can scan this to get BitCaster.")
+        // Short screens get a smaller code, so it fits without scrolling.
+        val side = minOf(owner.dp(248), owner.resources.displayMetrics.heightPixels * 3 / 5)
+        sheet.control(FrameLayout(owner).apply {
+            setPadding(0, 0, 0, owner.dp(8))
+            addView(QrView(owner), FrameLayout.LayoutParams(side, side, Gravity.CENTER_HORIZONTAL))
+        })
+        sheet.item("Share a link", "In a message, an email or another app") { link(owner) }
+        if (available(owner)) sheet.item("Send the app",
+            "Works without internet  ·  Android ${if (BuildConfig.LINKED_PLAY) 13 else 10} or newer") { share(owner) }
+        sheet.option("Done", mint) {}
+        sheet.show()
+    }
+
+    /** The messaging app sends the link, so BitCaster itself needs no internet access. */
+    private fun link(owner: ComponentActivity) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "Get BitCaster for Android: $PAGE")
+        try {
+            owner.startActivity(Intent.createChooser(send, "Share a link to BitCaster"))
+        } catch (_: ActivityNotFoundException) {
+            owner.toast("Sharing isn’t available on this device.")
+        }
+    }
 
     /**
-     * The Dev build stays home: the released app can't update it. An app store can install BitCaster
+     * Whether this copy can be sent. The Dev build stays home: the released app can't update it. An app store can install BitCaster
      * in several pieces, and one of them alone won't run.
      */
-    fun available(context: Context) =
+    private fun available(context: Context) =
         !BuildConfig.DEBUG && context.applicationInfo.splitSourceDirs.isNullOrEmpty()
 
     fun name(version: String, linked: Boolean) = "BitCaster-$version${if (linked) "-linked-play" else ""}.apk"
@@ -45,7 +77,7 @@ internal object ShareApp {
         return out
     }
 
-    fun share(owner: ComponentActivity) {
+    private fun share(owner: ComponentActivity) {
         if (busy) return
         busy = true
         owner.lifecycleScope.launch {

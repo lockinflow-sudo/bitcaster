@@ -70,8 +70,8 @@ android {
         buildConfigField 'boolean', 'PS2', ps2.toString()
         buildConfigField "boolean", "LINKED_PLAY", "false"
         targetSdk 36
-        versionCode 14
-        versionName '0.3.1'
+        versionCode 15
+        versionName '0.3.2'
         resourceConfigurations += ['en']
         // Play!'s ARM64 recompiler breaks on Android's tagged heap pointers, as in upstream Play!'s own app.
         // Only the PS2 build turns tagging off.

@@ -864,8 +864,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 item("Make ${thisDevice.lowercase()} visible", "Only if the other phone can’t find it") {
                     hostVisibility.request()
                 }
-                if (ShareApp.available(this@GameActivity)) item("Share BitCaster", ShareApp.detail) {
-                    ShareApp.share(this@GameActivity)
+                item("Share BitCaster", ShareApp.DETAIL) {
+                    ShareApp.open(this@GameActivity)
                 }
                 option("Cancel", close = false) {
                     expected = null
