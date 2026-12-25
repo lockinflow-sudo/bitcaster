@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var addGame: View
     private lateinit var cancelSearch: View
     private lateinit var search: EditText
+    private lateinit var shelfHeader: LinearLayout
     private lateinit var count: TextView
     private lateinit var noMatches: View
     private var searching = false
@@ -382,7 +383,18 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(6), dp(10), 0, dp(6))
             isVisible = false
         }
-        shelf.addView(count)
+        shelfHeader = LinearLayout(this).apply {
+            isVisible = false
+            gravity = Gravity.CENTER_VERTICAL
+            addView(count, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(label("Play with a friend", 15f, mint, true).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(46)
+                setPadding(dp(10), 0, dp(10), 0)
+                tap { friends() }
+            })
+        }
+        shelf.addView(shelfHeader)
         list = ListView(this).apply {
             divider = null
             // Rows fade out at the edges instead of looking cut off by the sections around them.
@@ -412,7 +424,7 @@ class MainActivity : ComponentActivity() {
         addView(SettingsKey(context).apply {
             tap {
                 val before = Skins.summary to Skins.color
-                sheet = settings(TiltSensor(this@MainActivity), help = ::howToPlay, controller = ::useAsController,
+                sheet = settings(TiltSensor(this@MainActivity), help = ::howToPlay,
                     storage = ::showStorage,
                     restyle = { board?.redraw() }) {
                     requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this@MainActivity))
@@ -424,9 +436,39 @@ class MainActivity : ComponentActivity() {
         addView(newCastKey(), FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END).apply { marginEnd = dp(44) })
     }
 
-    private fun useAsController() {
+    private fun friends() {
+        sheet = Sheet(this, "Play with a friend").apply {
+            val games = library.hostGames()
+            if (games.isNotEmpty()) item("Host a game", "Choose a game on this device", R.drawable.seat_gamepad) {
+                page("Host a game")
+                back = { dismiss(); friends() }
+                for (game in games) item(game.name, game.details + if (game.saved) " · Continue" else "") {
+                    play(game.files.game, game.saved, friend = true)
+                }
+                option("Back") { friends() }
+            }
+            if (BuildConfig.LINKED_PLAY) item("Scan to join", "Scan your friend’s code on the same Wi-Fi",
+                R.drawable.seat_phone, color = mint) { useAsController(scan = true) }
+            item("Join over Bluetooth", "Find a host or reconnect", R.drawable.seat_bluetooth) {
+                useAsController(scan = false)
+            }
+            item("Friend needs BitCaster?", if (BuildConfig.DEBUG) "Share the download link" else "Send the app or share the download link") {
+                ShareApp.open(this@MainActivity)
+            }
+            option("Close") {}
+            show()
+        }
+    }
+
+    // Keep the originating menu behind setup. Cancel returns there, a completed session returns to the library.
+    private val friendSetup = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) sheet?.dismiss()
+    }
+
+    private fun useAsController(scan: Boolean) {
         // The controller can run in its own process, which may hold an old copy of the setting.
-        startActivity(Intent(this, ControllerActivity::class.java)
+        friendSetup.launch(Intent(this, ControllerActivity::class.java)
+            .putExtra("scan", scan)
             .putExtra(ControllerActivity.EXTRA_ROTATE, AutoRotate.enabled(this)))
     }
 
@@ -493,7 +535,7 @@ class MainActivity : ComponentActivity() {
                     tap { if (GameFolder.uri(this@MainActivity) == null) setUpFolder() else scanFolder(asked = true) }
                 }
                 addView(folderKey, LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
-                addView(hardwareKey("Use this device as a gamepad").apply { tap { useAsController() } },
+                addView(hardwareKey("Play with a friend").apply { tap { friends() } },
                     LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { topMargin = dp(8) })
                 addView(label(if (BuildConfig.PS2) "Cartridges, discs, PS2 homebrew and ZIPs" else if (BuildConfig.PSP) ".nes   .gb   .gba   .sfc   .chd   .iso   .cso   .zip" else ".nes   .gb   .gbc   .gba   .sfc   .chd   .cue   .zip", 14f, muted).apply {
                     gravity = Gravity.CENTER
@@ -659,6 +701,7 @@ class MainActivity : ComponentActivity() {
                 bind(game, { play(game.files.game, true) }, { gameOptions(game) })
             }, MATCH_PARENT, dp(ContactStrip.rowHeight(game.console, 74)))
         }
+        shelfHeader.isVisible = hasGames
         count.isVisible = hasGames
         count.text = getString(if (searching) R.string.search_count else R.string.library_count, result.shelf.size)
         noMatches.isVisible = hasGames && result.shelf.isEmpty() && result.resume == null
@@ -673,8 +716,7 @@ class MainActivity : ComponentActivity() {
             if (game.saved) option("Continue", mint) { play(game.files.game, true) }
             option("Play game", if (game.saved) Color.WHITE else mint) { play(game.files.game) }
             // Continues saved progress, so inviting someone never starts the game over.
-            if (!game.console.handheld) item("Play with a friend", "They join with their phone. Only you need the game",
-                close = true) { play(game.files.game, game.saved, friend = true) }
+            if (!game.console.handheld) item("Host this game", "Invite a friend to join on another phone") { play(game.files.game, game.saved, friend = true) }
             moveTarget(game.files.game)?.let { target ->
                 item("Move to ${target.label}", if (game.saved) "Its ${game.console.label} saves won’t carry over" else null, close = true) {
                     moveGame(game, target)
@@ -800,10 +842,11 @@ class MainActivity : ComponentActivity() {
             filter = null
             setSearch(false)
         }
-        startActivity(Intent(this, GameActivity::class.java)
+        val launch = Intent(this, GameActivity::class.java)
             .putExtra(GameActivity.EXTRA_GAME, game.absolutePath)
             .putExtra(GameActivity.EXTRA_CONTINUE, resume)
-            .putExtra(GameActivity.EXTRA_FRIEND, friend))
+            .putExtra(GameActivity.EXTRA_FRIEND, friend)
+        if (friend) friendSetup.launch(launch) else startActivity(launch)
     }
 }
 
@@ -826,23 +869,13 @@ private const val HELP_CONTROLLERS =
         "To take a gamepad out, tap its player, then Remove from game. " +
         "Remove old gamepads from the list in Settings → Controllers → Saved controllers."
 
-private const val HELP_PHONE =
-    "Both phones need BitCaster. The host runs the game. The other phone is the controller.\n\n" +
-        "1.  On the controller phone, tap Use this device as a gamepad, then Start controller.\n" +
-        "2.  On the host, start a game, then tap ••• → Controllers. Tap an empty player, such as P2, " +
-        "then Use another phone.\n" +
-        "3.  On the controller phone, tap Find host phone and choose the host. Then tap Use controller.\n\n" +
-        "Next time, tap Reconnect on the controller phone.\n\n" +
-        "For a quicker start, tap ⋮ on a game, then Play with a friend. It takes the place of step 2.\n\n" +
-        "Can't find it? On the controller phone tap Make visible. Then on the host tap the player, " +
-        "Pair a new controller, then Show all Bluetooth devices.\n\n" +
-        "Still won't connect? Some tablets only accept a phone they connect to themselves. " +
-        "Open Bluetooth settings on the host and tap the controller phone's name."
+private val HELP_PHONE =
+    "Open Play with a friend on both phones. Choose Host a game on the phone with the game, or tap ⋮ → Host this game.\n\n" +
+        (if (BuildConfig.LINKED_PLAY) "On the same Wi-Fi, choose Scan to join on the other phone. Pick Linked Play or Gamepad only. For Bluetooth, tap Use Bluetooth instead on the host.\n\n" else "") +
+        "For Bluetooth, choose Join over Bluetooth → Find host phone or Reconnect on the other phone. Confirm the host before sending controls.\n\n" +
+        "Already playing? Tap the player number, an empty player, then Invite a friend."
 
 private const val HELP_LINKED =
-    "See the game on the controller phone's screen as well as the host. Sound stays on the host.\n\n" +
-        "1.  Connect a phone as P2. See Phone as a controller.\n" +
-        "2.  On the host, tap ••• → Controllers → Start Linked Play.\n" +
-        "3.  Within a minute, tap Join Linked Play on the controller phone.\n\n" +
-        "Both phones need Android 13 or newer and the same Wi-Fi network. " +
-        "To stop, tap Stop Linked Play in the same place."
+    "Open Play with a friend on both phones on the same Wi-Fi. Host a game on one phone. On the other, choose Scan to join → Linked Play. Sound stays on the host.\n\n" +
+        "As P2, tap ••• to switch between Linked Play and Gamepad only. Both phones need the latest Linked Play build.\n\n" +
+        "With Bluetooth controls, the host can choose Controllers → Start Linked Play. P2 then accepts the invitation."

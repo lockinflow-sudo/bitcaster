@@ -110,7 +110,9 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         }
         buildPad()
         onBackPressedDispatcher.addCallback(this) { onMenu() }
-        setup()
+        if (scanning) {
+            if (savedInstanceState == null) scan()
+        } else setup()
     }
 
     private fun rotate() {
@@ -137,7 +139,8 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         monitor?.let { display.removeView(it) }
         val seat = player
         val now = cast
-        monitor = if (seat == null || now == null) null else LinkMonitor(this, seat, now.title, now.tv, now.start).also {
+        // Over Wi-Fi, Linked Play shows only the game.
+        monitor = if (seat == null || now == null || hostNote != null || wifi != null && wantsVideo && !videoEnded) null else LinkMonitor(this, seat, now.title, now.tv, now.start, wifi = wifi != null).also {
             it.running = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             // Under the Linked Play picture.
             display.addView(it, 1, FrameLayout.LayoutParams(-1, -1))
@@ -167,27 +170,131 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         }
     }
 
-    private fun setup(message: String = "Keep this phone open as a Bluetooth gamepad. The other phone runs the game. Bluetooth keyboards and controllers connected to this phone may disconnect during play.") {
+    private fun setup(message: String = "Choose the phone running the game. Bluetooth controllers connected to this phone may disconnect.") {
         stopPad()
         selectedHost = null
         visibilitySeconds = null
+        pendingBluetooth = null
         returningFromPicker = false
         status.setText(R.string.pad_title)
-        show("Use this device as a gamepad", message) {
-            val recent = recentHosts()
-            for (host in recent) {
-                val name = runCatching { host.name }.getOrNull() ?: continue
-                option("Reconnect to $name", mint) {
-                    selectedHost = host
-                    startPad()
-                }
-            }
-            option("Start controller", if (recent.isEmpty()) mint else Color.WHITE) { startPad() }
-            option("Back to games") { finish() }
+        options(message)
+    }
+
+    private fun withBluetooth(action: () -> Unit) {
+        if (link?.registered == true) action() else {
+            pendingBluetooth = action
+            startPad()
         }
     }
 
     private fun allowed(permission: String) = SDK_INT < 31 || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private var wifi: WifiController? = null
+    private val scanning get() = BuildConfig.LINKED_PLAY && intent.getBooleanExtra("scan", false)
+    private var wantsVideo = false
+    /** P2 asked for Linked Play, but the host stopped it, so this is a gamepad again. */
+    private var videoEnded = false
+    /** Why there is no game on this screen, such as while the host picks another one. */
+    private var hostNote: String? = null
+
+    private var hostPaused = false
+
+    private fun hostStatus(now: WifiStatus) {
+        hostPaused = now.phase == WifiStatus.Phase.PAUSED
+        val note = when (now.phase) {
+            WifiStatus.Phase.PAUSED -> "Host paused"
+            WifiStatus.Phase.CHOOSING -> "Host is choosing a game"
+            WifiStatus.Phase.WAITING -> "Waiting for a game with more players"
+            else -> null
+        }
+        if (note == null) padStyle(now.style)
+        cast = now.cast
+        note(note)
+    }
+
+    private fun note(text: String?) {
+        hostNote = text
+        // The next picture comes with a new invitation.
+        if (text != null) closeVideo()
+        player?.let { status.text = if (text == null) getString(R.string.pad_playing, it.name, "Wi-Fi") else "${it.name}\n$text" }
+        showMonitor()
+    }
+    private var pendingBluetooth: (() -> Unit)? = null
+    private val scanner = registerForActivityResult(StartActivityForResult()) { result ->
+        if (result.resultCode != RESULT_OK) {
+            finish()
+        } else {
+            val ticket = WifiTicket.decode(result.data?.getStringExtra("SCAN_RESULT").orEmpty())
+            if (ticket == null) {
+                toast("Scan the invitation from Host a game.")
+                finish()
+            } else {
+                val (port, bytes) = ticket
+                show("Join as P${port + 1}", "Send controls over Wi-Fi. Sound stays on the host.") {
+                    if (port == 1) item("Linked Play", "See the game and controls here", color = mint, close = true) {
+                        joinWifi(port, bytes, true)
+                    }
+                    item("Gamepad only", "Watch the host phone or TV", close = true) { joinWifi(port, bytes, false) }
+                    option("Cancel") { finish() }
+                }
+            }
+        }
+    }
+
+    private fun scan() {
+        val intent = Intent("com.google.zxing.client.android.SCAN")
+            .setClassName(this, "com.journeyapps.barcodescanner.CaptureActivity")
+            .putExtra("SCAN_FORMATS", "QR_CODE")
+            .putExtra("BEEP_ENABLED", false)
+            .putExtra("SCAN_ORIENTATION_LOCKED", false)
+            .putExtra("PROMPT_MESSAGE", "Scan the code on the host phone")
+        scanner.launch(intent)
+    }
+
+    private fun joinWifi(port: Int, bytes: ByteArray, video: Boolean) {
+        val controller = WifiController()
+        wifi = controller
+        wantsVideo = video
+        videoEnded = false
+        show("Connecting", "Keep both phones on the same Wi-Fi.") {
+            option("Cancel") { finish() }
+        }
+        playerLink = lifecycleScope.launch {
+            try {
+                controller.join(this@ControllerActivity, bytes, { wantsVideo && !videoEnded }, { next ->
+                    if (wifi === controller) {
+                        if (!connected) sheet?.dismiss()
+                        connected = true
+                        setResult(RESULT_OK)
+                        padStyle(next)
+                        val seat = Player.entries[port]
+                        player = seat
+                        pad.showPlayer(seat)
+                        status.setTextColor(seat.ink)
+                        note(null)
+                    }
+                }, {
+                    if (wifi === controller && wantsVideo) {
+                        closeVideo()
+                        videoEnded = false
+                        startVideo(it)
+                        showMonitor()
+                    }
+                }, { if (wifi === controller) hostStatus(it) }, {
+                    // Android suspends a host that's in the background, so losing it then is expected.
+                    if (wifi === controller && !hostPaused) note("Reconnecting…")
+                })
+            } catch (_: Exception) {
+                // Also reached when the host removes this seat.
+            } finally {
+                if (wifi === controller && !isFinishing) {
+                    toast(if (connected) "Wi-Fi controller disconnected."
+                        else "Couldn’t join. Check Wi-Fi and scan a fresh code.")
+                    finish()
+                }
+            }
+        }
+    }
 
     private fun startPad() {
         val adapter = radio ?: return setup("Bluetooth isn’t available on this phone.")
@@ -211,10 +318,13 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         if (connected) return
         val host = selectedHost
         selectedHost = null
+        val pending = pendingBluetooth
+        pendingBluetooth = null
         val seconds = visibilitySeconds
         visibilitySeconds = null
         when {
             host != null -> connect(host)
+            pending != null -> pending()
             seconds == null -> options()
             seconds == 0 -> options("Visibility canceled. You can still use Find host phone.")
             else -> {
@@ -232,20 +342,34 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
 
     private fun deviceName() = runCatching { radio?.name }.getOrNull() ?: "this phone"
 
-    private fun options(message: String = "On the phone running the game, open Pause → Controllers, tap an empty player, then Use another phone. Then tap Find host phone here.") {
-        if (link == null) return
-        status.text = deviceName()
-        show("Connect to a game", message) {
+    private fun options(message: String = "Choose the phone running the game.") {
+        show("Join over Bluetooth", message) {
             option("Find host phone", mint, close = false) {
-                returningFromPicker = true
-                pairing.start()
+                withBluetooth {
+                    returningFromPicker = true
+                    pairing.start()
+                }
             }
-            option("Make visible", close = false) {
-                returningFromPicker = true
-                visibility.request()
+            for (host in recentHosts()) {
+                val name = runCatching { host.name }.getOrNull() ?: continue
+                option("Reconnect to $name", close = false) { withBluetooth { connect(host) } }
             }
-            option("Connect to paired device") { paired() }
-            option("Stop controller") { finish() }
+            option("Having trouble connecting?") { moreBluetooth() }
+            option("Back") { finish() }
+        }
+    }
+
+    private fun moreBluetooth() {
+        show("Bluetooth options", "Choose a paired phone or let the host find this phone.") {
+            back = { options() }
+            option("Choose a paired device", close = false) { withBluetooth { paired() } }
+            option("Make this phone visible", close = false) {
+                withBluetooth {
+                    returningFromPicker = true
+                    visibility.request()
+                }
+            }
+            option("Back") { options() }
         }
     }
 
@@ -254,9 +378,10 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
             radio?.bondedDevices.orEmpty().map { it to (it.name ?: "Unnamed device") }.sortedBy { it.second }
         }
             .getOrElse { return setup("Check Nearby devices access and try again.") }
-        show("Paired devices", if (devices.isEmpty()) "No paired devices. Go back and choose Make visible." else "Select the phone running BitCaster.") {
+        show("Paired devices", if (devices.isEmpty()) "No paired devices. Go back and choose Make this phone visible." else "Select the phone running BitCaster.") {
+            back = { moreBluetooth() }
             for ((device, name) in devices) option(name) { connect(device) }
-            option("Back") { options() }
+            option("Back") { moreBluetooth() }
         }
     }
 
@@ -275,6 +400,7 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
             setOnCancelListener { setup() }
             option("Use controller", mint) {
                 pad.release()
+                setResult(RESULT_OK)
                 link?.approve(device)
                 remember(device)
                 status.text = getString(R.string.pad_connected, name)
@@ -297,38 +423,46 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun invitation(bytes: ByteArray?) {
-        stopVideo()
+        closeVideo()
         if (bytes == null || !connected || isFinishing || isDestroyed) return
         show("Linked Play", "Show the host’s game above your controls over local Wi-Fi? Sound stays on the host.") {
             option("Join Linked Play", mint) {
                 inviteSheet = null
-                val client = LinkedVideo.Guest()
-                guest = client
-                receiving = lifecycleScope.launch {
-                    try {
-                        client.receive(this@ControllerActivity, bytes, {
-                            if (guest === client) toast("Reconnecting video… Bluetooth controls are still available.")
-                        }) { frame ->
-                            picture.setImageBitmap(frame)
-                            picture.visibility = View.VISIBLE
-                        }
-                    } catch (e: Exception) {
-                        if (guest === client) {
-                            android.util.Log.d("LinkedPlay", "Video ended: ${e.javaClass.simpleName}")
-                            toast(if (picture.visibility == View.VISIBLE) "Linked Play ended."
-                                else "Couldn’t join. Check Wi-Fi and ask the host to restart Linked Play.")
-                        }
-                    } finally {
-                        if (guest === client) stopVideo()
-                    }
-                }
+                startVideo(bytes)
             }
             option("Controller only") { inviteSheet = null }
         }
         inviteSheet = sheet
     }
 
-    private fun stopVideo() {
+    private fun startVideo(bytes: ByteArray) {
+        val client = LinkedVideo.Guest()
+        guest = client
+        receiving = lifecycleScope.launch {
+            try {
+                client.receive(this@ControllerActivity, bytes, {
+                    if (guest === client) toast("Reconnecting video… Your controls are still available.")
+                }) { frame ->
+                    picture.setImageBitmap(frame)
+                    picture.visibility = View.VISIBLE
+                }
+            } catch (e: Exception) {
+                if (guest === client) {
+                    android.util.Log.d("LinkedPlay", "Video ended: ${e.javaClass.simpleName}")
+                    toast(if (picture.visibility == View.VISIBLE) "Linked Play ended."
+                        else "Couldn’t join. Check Wi-Fi and ask the host to restart Linked Play.")
+                }
+            } finally {
+                if (guest === client) {
+                    closeVideo()
+                    videoEnded = true
+                    if (wifi != null) showMonitor()
+                }
+            }
+        }
+    }
+
+    private fun closeVideo() {
         inviteSheet?.dismiss()
         inviteSheet = null
         guest?.close()
@@ -339,22 +473,37 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         picture.setImageDrawable(null)
     }
 
-    override fun onInputComplete() { link?.flush() }
-    override fun onDpad(x: Int, y: Int) { link?.move(x, y) }
+    override fun onInputComplete() { link?.flush(); wifi?.send(sticks.value) }
+    override fun onDpad(x: Int, y: Int) {
+        link?.move(x, y)
+        wifi?.pad?.let { it.x = x; it.y = y }
+    }
     override fun onStick(x: Float, y: Float, right: Boolean) {
         fun axis(v: Float) = (v.coerceIn(-1f, 1f) * 127).roundToInt()
         sticks.update { if (right) it.copy(rx = axis(x), ry = axis(y)) else it.copy(lx = axis(x), ly = axis(y)) }
     }
-    override fun onButton(code: Int, down: Boolean) { link?.button(code, down) }
+    override fun onButton(code: Int, down: Boolean) { link?.button(code, down); wifi?.pad?.button(code, down) }
     override fun onCast() = Unit
     override fun onMenu() {
         pad.release()
-        if (!connected) return setup()
+        if (!connected) return finish()
         show("Controller", "Keep this screen open to stay connected.") {
             option("Resume", mint) {}
-            if (guest != null) option("Stop video") { stopVideo() }
-            option("Disconnect") { setup() }
-            option("Back to games") { finish() }
+            val controller = wifi
+            if (controller != null && player == Player.P2) {
+                if (wantsVideo && !videoEnded) option("Gamepad only") {
+                    wantsVideo = false
+                    controller.requestVideo(false, sticks.value)
+                    closeVideo()
+                    showMonitor()
+                } else option("Linked Play") {
+                    wantsVideo = true
+                    videoEnded = false
+                    controller.requestVideo(true, sticks.value)
+                    toast("Requesting game picture…")
+                }
+            } else if (guest != null) option("Stop video") { closeVideo() }
+            option("Disconnect") { finish() }
         }
     }
 
@@ -376,7 +525,10 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun stopPad() {
-        stopVideo()
+        closeVideo()
+        hostNote = null
+        wifi?.close()
+        wifi = null
         connected = false
         playerLink?.cancel()
         playerLink = null
@@ -389,8 +541,11 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
         link = null
     }
 
+    private var stoppedWifi = false
+
     override fun onStop() {
-        if (link != null) {
+        stoppedWifi = wifi != null
+        if (link != null || wifi != null) {
             stopPad()
             sheet?.dismiss()
             sheet = null
@@ -400,7 +555,10 @@ class ControllerActivity : ComponentActivity(), GamepadView.Listener {
 
     override fun onStart() {
         super.onStart()
-        if (sheet == null && !returningFromPicker) setup("Controller stopped when BitCaster left the foreground. Start again to reconnect.")
+        if (sheet == null && !returningFromPicker) {
+            if (!scanning) setup("Controller stopped when BitCaster left the foreground. Choose a host to reconnect.")
+            else if (stoppedWifi) finish()
+        }
     }
 
     override fun onDestroy() {

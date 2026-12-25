@@ -154,6 +154,24 @@ class ArcadeTest {
         }
     }
 
+    @Test fun pspMatchesPs2LeftStickAndKeepsSelectRightOfStart() {
+        fun compare(safe: Box, window: Box? = null) {
+            val psp = checkBounds(safe, Console.PSP.aspect, window = window, style = PadStyle.PSP)
+            val ps2 = checkBounds(safe, Console.PS2.aspect, window = window, style = PadStyle.PS2)
+            assertEquals(ps2.stick, psp.stick)
+            assertNull(psp.rightStick)
+            assertEquals(2, psp.shoulders.size)
+            assertTrue(psp.start.right < psp.select.x)
+            assertEquals(psp.start.cy, psp.select.cy, .01f)
+            assertTrue(psp.start.x >= psp.bezel.cx && psp.start.y > psp.b.bottom)
+        }
+        for (w in 220..1000 step 23) for (h in 200..1024 step 31) {
+            compare(Box(19f, 7f, w.toFloat(), h.toFloat()))
+        }
+        val phone = Box(0f, 0f, 832f, 384f)
+        for (cutout in listOf(0f, 34f)) compare(Box(cutout, 24f, 798f, 336f), phone)
+    }
+
     @Test fun gbaPadHasShouldersInBothOrientations() {
         for ((w, h) in listOf(320 to 568, 360 to 640, 360 to 800, 384 to 854, 412 to 915, 480 to 960, 768 to 1024)) {
             for (wide in listOf(false, true)) {

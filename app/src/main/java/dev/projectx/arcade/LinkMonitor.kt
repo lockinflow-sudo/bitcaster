@@ -12,7 +12,7 @@ import kotlin.math.*
 /** The small monitor alone ticks while the TV is active. */
 internal class LinkMonitor(
     context: Context, private val player: Player, private val title: String, private val tv: String,
-    private val session: Long,
+    private val session: Long, private val wifi: Boolean = false,
 ) : View(context) {
     private val pulse = Path()
     private val painter = Circuit()
@@ -46,7 +46,8 @@ internal class LinkMonitor(
             box(0f, 0f, w, h, 0f, shader = fade(0f, h, 0xff0d1530, 0xff091322, 0xff0f0f23))
             for (i in 0..(w / 8).toInt()) line(i * 8f, 0f, i * 8f, h, 0x10a1eeff, .65f)
             for (i in 0..(h / 8).toInt()) line(0f, i * 8f, w, i * 8f, 0x10a1eeff, .65f)
-            label("TV LINK", w / 2 - 10, h * .11f, 7f, pc, true)
+            val link = if (wifi) "WI-FI LINK" else "TV LINK"
+            label(link, w / 2 - if (wifi) 13 else 10, h * .11f, 7f, pc, true)
             repeat(4) { box(w / 2 + 12 + it * 3.7f, h * .11f + 1 - it * 2, 2f, 3f + it * 2, 0f, pc) }
             label(player.name, w / 2, h * .32f, 26f, pc, true)
             fit(title, w / 2, h * .745f, 7.5f, 5.8f, 0xffeffbff, true, w - 10)

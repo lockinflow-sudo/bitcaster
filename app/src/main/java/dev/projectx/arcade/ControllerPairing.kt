@@ -54,7 +54,7 @@ internal class ControllerPairing(
             Activity.RESULT_CANCELED, CompanionDeviceManager.RESULT_USER_REJECTED ->
                 if (hostFound == null && !everything) missing("Didn’t see your controller?")
             else -> when {
-                hostFound != null -> fallback("Tap Use another phone on the other phone and try again.")
+                hostFound != null -> fallback("On the host, choose Invite a friend and try again.")
                 !everything -> missing("No controller found.")
                 else -> fallback("Couldn’t find a controller. Check pairing mode and try again.")
             }

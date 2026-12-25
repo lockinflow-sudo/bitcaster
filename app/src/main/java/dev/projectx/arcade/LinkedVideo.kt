@@ -23,14 +23,18 @@ import java.security.spec.ECGenParameterSpec
 import javax.net.ssl.*
 import kotlinx.coroutines.*
 
-/** One authenticated Wi-Fi video connection. Invitations travel only over paired Bluetooth. */
+/** Authenticated local connections. Invitations arrive over paired Bluetooth or a scanned QR code. */
 internal object LinkedVideo {
     const val WIDTH = 384
     const val HEIGHT = 288
     const val MAX_FRAME = 192000
     const val MAX_INVITE = 4096
     private const val ALIAS = "BitCaster.Link.TLS"
-    private const val TOKEN = 32
+    const val TOKEN = 32
+    /** Where the token sits in an invitation, after the address and port. */
+    const val TOKEN_AT = 6
+    /** How long a Wi-Fi player's seat waits for them, or for the host to come back. */
+    const val HOLD = 120_000L
 
     private data class Wifi(val network: Network, val ip: Inet4Address, val prefix: Int)
 
@@ -51,6 +55,18 @@ internal object LinkedVideo {
             it.address is Inet4Address && it.address.isSiteLocalAddress && it.prefixLength in 1..30
         } ?: throw IOException("No local Wi-Fi address")
         return Wifi(network, local.address as Inet4Address, local.prefixLength)
+    }
+
+    /** A VPN such as Tailscale can forbid picking a network. The Wi-Fi address still reaches a phone on the same subnet. */
+    private fun Wifi.socket(): Socket {
+        val socket = Socket()
+        try {
+            network.bindSocket(socket)
+            return socket
+        } catch (_: IOException) {
+            socket.close()
+        }
+        return Socket().apply { bind(InetSocketAddress(ip, 0)) }
     }
 
     fun sameSubnet(local: InetAddress, peer: InetAddress, prefix: Int): Boolean {
@@ -76,7 +92,8 @@ internal object LinkedVideo {
         return store
     }
 
-    class Host : Closeable {
+    /** [controls] gets the code that lets its guest back in, and returns true once the seat is over. */
+    class Host(private val controls: ((SSLSocket, ByteArray) -> Boolean)? = null, private val lost: () -> Unit = {}) : Closeable {
         @Volatile private var server: SSLServerSocket? = null
         @Volatile private var client: SSLSocket? = null
         @Volatile private var closed = false
@@ -102,14 +119,17 @@ internal object LinkedVideo {
                 override fun getPrivateKey(alias: String) = if (alias == ALIAS) store.getKey(ALIAS, null) as PrivateKey else null
             }
             val tls = SSLContext.getInstance("TLSv1.3").apply { init(arrayOf(manager), null, null) }
-            val listener = tls.serverSocketFactory.createServerSocket(0, 1, local.ip) as SSLServerSocket
+            var listener = tls.serverSocketFactory.createServerSocket(0, 1, local.ip) as SSLServerSocket
+            val port = listener.localPort
             server = listener
             if (closed) return close()
-            val token = ByteArray(TOKEN).also { SecureRandom().nextBytes(it) }
+            var token = ByteArray(TOKEN).also { SecureRandom().nextBytes(it) }
+            val resume = ByteArray(TOKEN).also { SecureRandom().nextBytes(it) }
+            var held = false
             val bytes = ByteArrayOutputStream()
             DataOutputStream(bytes).apply {
                 write(local.ip.address)
-                writeShort(listener.localPort)
+                writeShort(port)
                 write(token)
                 write(store.getCertificate(ALIAS).encoded)
             }
@@ -126,7 +146,20 @@ internal object LinkedVideo {
                 val remaining = deadline - elapsedRealtime()
                 if (remaining <= 0) throw SocketTimeoutException("Invitation expired")
                 listener.soTimeout = remaining.toInt()
-                val socket = listener.accept() as SSLSocket
+                val socket = try {
+                    listener.accept() as SSLSocket
+                } catch (e: SocketException) {
+                    // Android can close a suspended app's sockets. Listen again for the same guest.
+                    if (closed || !held) throw e
+                    Thread.sleep(500)
+                    runCatching {
+                        listener.close()
+                        listener = tls.serverSocketFactory.createServerSocket(port, 1, local.ip) as SSLServerSocket
+                        server = listener
+                    }
+                    if (closed) return close()
+                    continue
+                }
                 client = socket
                 if (closed) return close()
                 socket.use {
@@ -140,6 +173,15 @@ internal object LinkedVideo {
                     } catch (_: IOException) { return@use }
                     if (!MessageDigest.isEqual(token, supplied)) return@use
                     if (elapsedRealtime() >= deadline) throw SocketTimeoutException()
+                    if (controls != null) {
+                        if (controls.invoke(socket, resume) || closed) return
+                        // A scanned ticket admits one controller. Only that guest has the code to return.
+                        token = resume
+                        held = true
+                        deadline = elapsedRealtime() + HOLD
+                        lost()
+                        return@use
+                    }
                     val out = DataOutputStream(BufferedOutputStream(socket.outputStream, MAX_FRAME + 4))
                     while (!closed) {
                         val frame = next(pacing)
@@ -174,7 +216,7 @@ internal object LinkedVideo {
         }
     }
 
-    class Guest : Closeable {
+    class Guest(private val controls: (suspend (SSLSocket) -> Unit)? = null) : Closeable {
         @Volatile private var socket: Socket? = null
         @Volatile private var closed = false
 
@@ -185,7 +227,7 @@ internal object LinkedVideo {
             require(sameSubnet(local.ip, ip, local.prefix))
             val port = input.readUnsignedShort()
             val token = ByteArray(TOKEN).also { input.readFully(it) }
-            // Trust only the certificate delivered by the approved Bluetooth host.
+            // Trust only the certificate delivered by the invitation.
             val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
                 load(null)
                 setCertificateEntry("host", CertificateFactory.getInstance("X.509").generateCertificate(input))
@@ -196,7 +238,7 @@ internal object LinkedVideo {
             var retrySince = 0L
             while (isActive && !closed) {
                 try {
-                    val raw = local.network.socketFactory.createSocket()
+                    val raw = local.socket()
                     socket = raw
                     raw.use {
                         if (closed) return@withContext
@@ -207,6 +249,10 @@ internal object LinkedVideo {
                             secure.tcpNoDelay = true
                             secure.startHandshake()
                             secure.outputStream.write(token)
+                            if (controls != null) {
+                                controls.invoke(secure)
+                                return@withContext
+                            }
                             val data = DataInputStream(secure.inputStream)
                             val buffer = ByteArray(MAX_FRAME)
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -233,7 +279,7 @@ internal object LinkedVideo {
                     }
                     return@withContext
                 } catch (e: IOException) {
-                    if (closed || e is SSLHandshakeException) throw e
+                    if (closed || controls != null || e is SSLHandshakeException) throw e
                     val now = elapsedRealtime()
                     if (retrySince == 0L) {
                         retrySince = now
