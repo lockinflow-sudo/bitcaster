@@ -59,6 +59,7 @@ android {
     if (linked) {
         sourceSets.debug.manifest.srcFile 'src/linked/AndroidManifest.xml'
         sourceSets.release.manifest.srcFile 'src/linked/AndroidManifest.xml'
+        sourceSets.main.res.srcDir 'src/linked/res'
     }
     namespace 'dev.projectx.arcade'
     compileSdk 36
@@ -143,6 +144,8 @@ if (patchedFrontend) {
 }
 
 dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
+    if (providers.gradleProperty('linkedPlay').present) implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     testImplementation 'junit:junit:4.13.2'
     // Emulator frontend that powers Lemuroid (GPL-3.0). Runs libretro cores and draws them into a GLSurfaceView.
     if (!patchedFrontend) implementation frontend

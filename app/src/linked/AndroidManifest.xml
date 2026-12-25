@@ -1,7 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application>
+        <service android:name=".WifiPadService" android:process=":link" android:exported="false" />
+        <!-- The library fixes its scanner sideways. Follow the phone instead. -->
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" android:process=":link" android:exported="false"
+            android:screenOrientation="fullUser" android:theme="@style/Scanner"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            tools:replace="android:screenOrientation,android:theme" />
         <processes>
             <process android:process="${applicationId}">
                 <deny-permission android:name="android.permission.INTERNET" />

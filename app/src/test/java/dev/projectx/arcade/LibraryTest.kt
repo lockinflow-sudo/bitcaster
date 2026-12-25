@@ -18,6 +18,14 @@ class LibraryTest {
         return LibraryGame(files)
     }
 
+    @Test fun hostingIncludesResumeGameAndSkipsHandhelds() {
+        val recent = game("Robot Hop.nes", 50000)
+        val other = game("Arcade.sfc")
+        val single = listOf(game("Solo.gbc"), game("Solo.gba"), game("Solo.gb"))
+        assertTrue(single.hostGames().isEmpty())
+        assertEquals(listOf(recent, other), (single + other + recent).hostGames())
+    }
+
     @Test fun mixedLibraryOrdersByTitleAndDisambiguatesConsoles() {
         val gb = game("Golf.gb")
         val color = game("Golf.gbc")

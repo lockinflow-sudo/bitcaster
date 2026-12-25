@@ -3,6 +3,7 @@ package dev.projectx.arcade
 import android.app.Service
 import android.content.*
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.*
 import android.util.Log
 import android.view.PixelCopy
@@ -11,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 private const val START = 1
 private const val OFFER = 2
@@ -73,10 +75,18 @@ class VideoService : Service() {
     }
 }
 
+/** The game's x, y, width and height inside its surface. LibretroDroid centers it, so a TV adds bars to leave out. */
+internal fun gameArea(width: Int, height: Int, aspect: Float): List<Int> {
+    val w = minOf(width, (height * aspect).roundToInt())
+    val h = minOf(height, (width / aspect).roundToInt())
+    return listOf((width - w) / 2, (height - h) / 2, w, h)
+}
+
 /** Copy just the GL surface, never the surrounding app, system dialogs or notifications. */
 internal class GameVideo(
     private val context: Context,
     private val surface: SurfaceView,
+    private val aspect: Float,
     private val offer: (ByteArray) -> Unit,
     private val ended: (Boolean) -> Unit
 ) : ServiceConnection {
@@ -112,16 +122,22 @@ internal class GameVideo(
         // Retry this request only. The service never has to queue stale pictures.
         fun copy() {
             if (SystemClock.uptimeMillis() >= deadline) return
-            fun retry() { capture.postDelayed({ copy() }, 50) }
+            fun send() = runCatching { peer.sendBytes(FRAME, jpeg.toByteArray()) }
+            fun retry() {
+                // A paused game has no new picture. Repeat the last one, or the guest would think the video ended.
+                if (jpeg.size() in 1..LinkedVideo.MAX_FRAME && SystemClock.uptimeMillis() >= last + 1000) send()
+                else capture.postDelayed({ copy() }, 50)
+            }
             try {
-                PixelCopy.request(surface, bitmap, { result ->
+                val (x, y, w, h) = gameArea(surface.holder.surfaceFrame.width(), surface.holder.surfaceFrame.height(), aspect)
+                PixelCopy.request(surface, Rect(x, y, x + w, y + h), bitmap, { result ->
                     if (result != PixelCopy.SUCCESS) {
                         retry()
                     } else {
                         jpeg.reset()
                         if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, jpeg) &&
                             jpeg.size() in 1..LinkedVideo.MAX_FRAME) {
-                            runCatching { peer.sendBytes(FRAME, jpeg.toByteArray()) }
+                            send()
                         } else retry()
                     }
                 }, capture)

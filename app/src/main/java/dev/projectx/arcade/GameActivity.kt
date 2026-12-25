@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.first
 class GameActivity : ComponentActivity(), GamepadView.Listener {
     private lateinit var files: GameFiles
     private lateinit var core: Session
-    private lateinit var pad: GamepadView
+    private var pad: GamepadView? = null
     private val feedback by lazy { Feedback(this) }
     private var impacts: Job? = null
     private val activePlay by lazy { ActiveSensor(this) }
@@ -68,10 +68,163 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     private var sharing: PlayerLink.Peer? = null
     private var video: GameVideo? = null
 
+    private val wifiSeats get() = WifiParty.seats
+    private val wifiInput = WifiPad()
+    private var qr: android.graphics.Bitmap? = null
+    private var wifiFailed = false
+    private var bluetoothOnly = false
+    private var wifiVideo: WifiSeat? = null
+    /** The host is picking another game, and then the one picked. */
+    private var choosing = false
+    private var next: LibraryGame? = null
+
+    private fun dropWifi(seat: WifiSeat) {
+        WifiParty.drop(seat)
+        if (seat === wifiVideo) stopVideo()
+        // Also when it's only being kept for a guest on their way back.
+        if (seat.port in players.ports && players.descriptor(seat.port) == seat.pad.descriptor) players.remove(seat.port)
+        if (!seat.connected) qr = null
+    }
+
+    private fun cancelInvite() {
+        wifiSeats.values.firstOrNull { !it.connected }?.let(::dropWifi)
+        wifiFailed = false
+        bluetoothOnly = false
+    }
+
+    private fun offerWifi(dialog: Sheet, p: Int) {
+        if (wifiFailed) {
+            dialog.item("New QR code", "Code expired or Wi-Fi unavailable. Check your connection.") {
+                wifiFailed = false
+                renderPlayers(dialog)
+            }
+        } else {
+            val bitmap = qr
+            if (bitmap == null) dialog.control(label("Preparing QR code…", 15f))
+            else dialog.control(android.widget.ImageView(this).apply {
+                adjustViewBounds = true
+                maxHeight = dp(248)
+                contentDescription = "One-time invitation for P${p + 1}"
+                setImageBitmap(bitmap)
+            })
+            dialog.control(label("On the other phone, choose Play with a friend → Scan to join. Use the same Wi-Fi. Code expires in one minute.", 15f))
+            if (wifiSeats[p] == null) listenWifi(p)
+        }
+        dialog.item("Use Bluetooth instead", "No shared Wi-Fi needed", R.drawable.seat_bluetooth) {
+            cancelInvite()
+            bluetoothOnly = true
+            renderPlayers(dialog)
+            if (checkSelfPermission(BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+                nearby.launch(BLUETOOTH_CONNECT)
+            else turnOnBluetooth()
+        }
+        dialog.option("Cancel invitation", close = false) { dialog.back?.invoke() }
+    }
+
+    private fun listenWifi(p: Int) {
+        val seat = WifiSeat(this, p, style)
+        wifiSeats[p] = seat
+        tellGuests()
+        seat.start()
+    }
+
+    /** False while a guest waits for a game with enough seats. */
+    private fun seated(seat: WifiSeat) = seat.port in players.ports && players.pad(seat.port) == seat.pad
+
+    private val party = object : WifiParty.Host {
+        override fun ticket(seat: WifiSeat, bytes: ByteArray) {
+            lifecycleScope.launch {
+                val bitmap = withContext(Dispatchers.Default) { WifiTicket.bitmap(WifiTicket.encode(seat.port, bytes)) }
+                if (wifiSeats[seat.port] === seat && !seat.connected) {
+                    qr = bitmap
+                    multiplayer?.let(::renderPlayers)
+                }
+            }
+        }
+
+        override fun joined(seat: WifiSeat, back: Boolean) {
+            val p = seat.port
+            if (back) {
+                // Someone else may have been given the seat meanwhile. Extra players wait for a game with room.
+                if (p < seatCount && players.pad(p) != null) return dropWifi(seat)
+                toast("P${p + 1} is back")
+                updateControllers()
+                return welcomeGuests()
+            }
+            qr = null
+            val dialog = multiplayer
+            if (dialog?.isShowing != true || players.pad(p) != null || p >= seatCount) return dropWifi(seat)
+            players.place(p, seat.pad)
+            expected = null
+            page = ControllersPage.All
+            publishPlayers()
+            dialog.dismiss()
+            if (seat.wantsVideo) startWifiVideo(seat)
+            resumeGame()
+            toast("P${p + 1} joined over Wi-Fi")
+        }
+
+        override fun input(seat: WifiSeat, state: ByteArray) {
+            if (!seated(seat)) return
+            if (seat.port == 1) when (WifiPad.videoRequest(state)) {
+                true -> {
+                    seat.wantsVideo = true
+                    startWifiVideo(seat)
+                }
+                false -> {
+                    seat.wantsVideo = false
+                    if (wifiVideo === seat) stopVideo()
+                }
+                null -> Unit
+            }
+            if (playing && ::core.isInitialized && core.ready) wifiInput.apply(state, players, seat.port, style)
+        }
+
+        override fun lost(seat: WifiSeat) {
+            if (wifiVideo === seat) stopVideo()
+            if (seated(seat)) players.hold(seat.port, seat.pad.descriptor, seat.pad.name)
+            if (resumed) toast("P${seat.port + 1} lost connection. Keeping the seat for two minutes.")
+            multiplayer?.let(::renderPlayers) ?: publishPlayers()
+        }
+
+        override fun ended(seat: WifiSeat) {
+            dropWifi(seat)
+            if (seat.connected) toast("P${seat.port + 1} disconnected") else wifiFailed = true
+            multiplayer?.let(::renderPlayers) ?: publishPlayers()
+        }
+    }
+
+    /** Tells every Wi-Fi guest what to show. */
+    private fun tellGuests(phase: WifiStatus.Phase = if (choosing) WifiStatus.Phase.CHOOSING else WifiStatus.Phase.PLAYING) {
+        for ((p, seat) in wifiSeats) seat.status(WifiStatus(
+            if (phase == WifiStatus.Phase.PLAYING && p >= seatCount) WifiStatus.Phase.WAITING else phase, style, casting.value))
+    }
+
+    /** The game is on screen: new, back from another app, or moved to or from a TV. */
+    private fun welcomeGuests() {
+        if (!resumed || leaving || !::core.isInitialized || !core.ready) return
+        tellGuests()
+        wifiSeats[1]?.takeIf { it.live && it.wantsVideo && !choosing }?.let(::startWifiVideo)
+    }
+
+    private fun startWifiVideo(seat: WifiSeat) {
+        if (video != null || seat.port != 1 || wifiSeats[1] !== seat) return
+        wifiVideo = seat
+        video = GameVideo(this, core.view, console.aspect, seat::video) {
+            seat.wantsVideo = false
+            stopVideo()
+            toast("Linked Play ended. Wi-Fi controls are still connected.")
+            multiplayer?.let(::renderPlayers)
+        }
+        video?.start()
+        multiplayer?.let(::renderPlayers)
+    }
+
     private fun guestPhone() = peers.singleOrNull { it.name == seats.value.getOrNull(1) }
 
     private fun stopVideo() {
         sharing?.invitation?.value = null
+        wifiVideo = null
         sharing = null
         video?.stop()
         video = null
@@ -80,7 +233,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     private fun startVideo(peer: PlayerLink.Peer) {
         if (peer !== guestPhone() || video != null) return
         sharing = peer
-        video = GameVideo(this, core.view, { bytes -> peer.invitation.value = bytes }) { started ->
+        video = GameVideo(this, core.view, console.aspect, { bytes -> peer.invitation.value = bytes }) { started ->
             stopVideo()
             if (resumed) toast(if (started) "Linked Play ended."
                 else "Linked Play didn’t start. Join within a minute on the same Wi-Fi.")
@@ -95,8 +248,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             if (p < 2 || fourScore) players.pad(p)?.name else null
         }
         if (sharing != null && sharing !== guestPhone()) stopVideo()
-        if (::pad.isInitialized) pad.showGuests(seats.value)
-        if (seats.value.all { it == null }) {
+        pad?.showGuests(seats.value)
+        if (players.ports.none { seats.value[it] != null && wifiSeats[it]?.connected != true }) {
             val link = playerLink ?: return
             playerLink = null
             if (peers.none { it.quit.value }) return link.cancel()
@@ -124,7 +277,17 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     override fun onStop() {
+        if (::players.isInitialized) cancelInvite()
         stopVideo()
+        when {
+            isChangingConfigurations -> Unit // Moving to a TV or another game. Everyone stays.
+            isFinishing -> WifiParty.close()
+            else -> {
+                wifiSeats.values.filter { !it.listens }.forEach(::dropWifi)
+                tellGuests(WifiStatus.Phase.PAUSED)
+                WifiParty.hold()
+            }
+        }
         stopParting()
         playerLink?.cancel()
         playerLink = null
@@ -168,7 +331,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Skins.load(this)
-        val game = File(intent.getStringExtra(EXTRA_GAME) ?: run { finish(); return })
+        val game = File(savedInstanceState?.getString("game") ?: intent.getStringExtra(EXTRA_GAME) ?: run { finish(); return })
         console = Console.forFile(game) ?: run { finish(); return }
         if (!console.available) { finish(); return }
         val psp = console == Console.PSP
@@ -177,6 +340,13 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             finish()
             return
         }
+        if (owner != null) {
+            toast("Close the current game first.")
+            finish()
+            return
+        }
+        owner = this
+        WifiParty.host = party
         files = Games.files(this, game)
         style = console.style
         rotate()
@@ -205,8 +375,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 connected.find { it.id == id && it.descriptor == descriptor }?.let { players.assign(p, it) }
             }
         }
+        for (seat in wifiSeats.values) if (seat.connected && !seat.live && seat.port in players.ports)
+            players.hold(seat.port, seat.pad.descriptor, seat.pad.name)
         savedInstanceState?.getStringArrayList("benched")?.let { players.bench(it) }
-        fourScore = console == Console.NES && savedInstanceState?.getBoolean("fourScore") == true
+        // Guests in seats 3 and 4 came from a four-player game, so make room for them in the next one.
+        fourScore = console == Console.NES &&
+            (savedInstanceState?.getBoolean("fourScore") == true || wifiSeats.keys.any { it > 1 })
         input.registerInputDeviceListener(devices, main)
         updateControllers()
         phoneChosen = savedInstanceState?.getBoolean("phone") ?: false
@@ -283,9 +457,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             casting.value = tv?.let { PlayerLink.Cast(game.nameWithoutExtension, it.display.name, sessionStart) }
             pad = GamepadView(this@GameActivity, monitor ?: view, player, this@GameActivity,
                 console, monitor != null, feedback,
-                openPlayers = if (players.ports.last > 0) ::openPlayers else null)
-            pad.showGuests(seats.value)
-            if (savedInstanceState != null) pad.skipBoot()
+                openPlayers = if (players.ports.last > 0) ::openPlayers else null).also {
+                it.showGuests(seats.value)
+                if (savedInstanceState != null) it.skipBoot()
+            }
             launch(start = CoroutineStart.UNDISPATCHED) {
                 view.getRumbleEvents().collect { event ->
                     if (playing && event.port == 0) feedback.native(event.strengthWeak, event.strengthStrong)
@@ -298,7 +473,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 view.getGLRetroEvents().first { it is GLRetroView.GLRetroEvents.FrameRendered }
                 // Before restoring, so a saved state comes back with the same pad plugged in.
                 if (console == Console.PLAYSTATION) core.dualShock()
-                if (!core.start(intent.getBooleanExtra(EXTRA_CONTINUE, false) || savedInstanceState != null)) {
+                if (!core.start(savedInstanceState?.getBoolean("restore", true) ?: intent.getBooleanExtra(EXTRA_CONTINUE, false))) {
                     toast("Couldn’t restore progress.")
                 }
                 if (fourScore && !core.fourScore(true)) {
@@ -308,6 +483,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 }
                 syncPlayback()
                 recheck()
+                welcomeGuests()
                 invite()
                 while (isActive && console.recoveryIntervalMs > 0) {
                     delay(console.recoveryIntervalMs)
@@ -329,11 +505,11 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         hideBars()
-        if (::pad.isInitialized) {
+        if (::core.isInitialized) {
             releaseInputs()
             syncPlayback()
-            pad.requestApplyInsets()
-            pad.requestLayout()
+            pad?.requestApplyInsets()
+            pad?.requestLayout()
         }
         sheet?.window?.setLayout(minOf(resources.displayMetrics.widthPixels, dp(520)), -2)
     }
@@ -341,25 +517,30 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("phone", phoneChosen)
         outState.putBoolean("friend", inviting)
-        outState.putBoolean("fourScore", fourScore)
+        outState.putBoolean("fourScore", fourScore && next == null)
+        if (::files.isInitialized) outState.putString("game", (next?.files ?: files).game.absolutePath)
+        outState.putBoolean("restore", next?.saved ?: true)
         if (::players.isInitialized) for (p in players.ports) {
+            if (wifiSeats[p]?.connected == true) continue
             outState.putString("pad$p", players.descriptor(p))
             outState.putString("name$p", players.name(p))
             players.pad(p)?.let { outState.putInt("device$p", it.id) }
         }
         if (::players.isInitialized) outState.putStringArrayList("benched", ArrayList(players.benched()))
-        outState.putLong("session", sessionStart)
+        outState.putLong("session", if (next == null) sessionStart else SystemClock.elapsedRealtime())
         super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
+        WifiParty.back()
         updateControllers()
         hideBars()
         syncPlayback()
         touchBrightness()
         recheck()
+        welcomeGuests()
         invite()
     }
 
@@ -377,6 +558,9 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         displays.unregisterDisplayListener(listener)
         main.removeCallbacksAndMessages(null)
         sheet?.dismiss()
+        if (owner === this) owner = null
+        if (WifiParty.host === party) WifiParty.host = null
+        if (owner == null && isFinishing) WifiParty.close()
         if (::core.isInitialized) core.destroy()
         tv?.dismiss()
         super.onDestroy()
@@ -395,10 +579,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             releaseInputs()
         }
         else if (core.ready && tilt.options.enabled && !tilt.start { _, direction ->
-            pad.tilt(direction.x, direction.y)
+            pad?.tilt(direction.x, direction.y)
         }) toast("Tilt unavailable. Use the D-pad.")
         if (playing && core.ready && activePlay.options.enabled && !activePlay.start { movement ->
-            pad.active(movement, activePlay.options)
+            pad?.active(movement, activePlay.options)
         }) toast("Active Play unavailable. Use the touch controls.")
         monitor?.running = playing
         core.running(playing)
@@ -473,6 +657,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             sheetHasTv = Tv.find(this) != null
             val open = players.name(1) == null
             showPlayers(direct = true, first = if (open) ControllersPage.Phone(1) else ControllersPage.All)
+            if (BuildConfig.LINKED_PLAY) return@pauseFor
             // The other phone looks for this one by name, and Linked Play needs the same access.
             if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
                 nearby.launch(BLUETOOTH_CONNECT)
@@ -495,6 +680,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun resumeGame() {
+        if (inviting) setResult(RESULT_OK)
         inviting = false
         paused = false
         syncPlayback()
@@ -553,8 +739,69 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         }.also { it.show() }
     }
 
+    /** Another player is here, or on their way back. */
+    private val friends get() = players.ports.drop(1).any { players.pad(it) != null } || wifiSeats.values.any { it.connected }
+
+    private fun exit() = action {
+        if (core.save(files.auto, allowFallback = !core.hardware)) {
+            leaving = true
+            finish()
+        } else {
+            toast("Couldn’t save progress.")
+            confirmExit()
+        }
+    }
+
+    private fun confirmEnd() {
+        sheet = Sheet(this, "Stop playing together?", "Other phones disconnect. To keep everyone here, change game instead.").apply {
+            setOnCancelListener { showPause() }
+            option("Change game", mint) { showGames() }
+            option("Exit to games", danger) { exit() }
+            option("Back") { showPause() }
+            show()
+        }
+    }
+
+    /** Swap games without anyone leaving. */
+    private fun showGames() {
+        choosing = true
+        stopVideo()
+        tellGuests()
+        lifecycleScope.launch {
+            val games = withContext(Games.io) {
+                Games.list(this@GameActivity).map { LibraryGame(Games.files(this@GameActivity, it)) }
+            }.hostGames().filter { it.files.game != files.game }
+            if (games.isEmpty()) {
+                toast("Add another multiplayer game first.")
+                return@launch showPause()
+            }
+            sheet = Sheet(this@GameActivity, "Change game", "Everyone stays connected.").apply {
+                setOnCancelListener { showPause() }
+                for (game in games) item(game.name, game.details + if (game.saved) " · Continue" else "", close = true) { change(game) }
+                option("Back") { showPause() }
+                show()
+            }
+        }
+    }
+
+    private fun change(game: LibraryGame) = action {
+        if (core.save(files.auto, allowFallback = !core.hardware)) {
+            next = game
+            leaving = true
+            recreate()
+        } else {
+            choosing = false
+            welcomeGuests()
+            toast("Couldn’t save progress. Try again.")
+        }
+    }
+
     private fun showPause() {
         inviting = false
+        if (choosing) {
+            choosing = false
+            welcomeGuests()
+        }
         val connected = Tv.find(this)
         sheetHasTv = connected != null
         val last = files.quick.lastModified()
@@ -585,24 +832,15 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             }
             option("Settings") {
                 configuring = true
-                sheet = settings(tilt, feedback, activePlay, restyle = { pad.reskin() }) {
+                sheet = settings(tilt, feedback, activePlay, restyle = { pad?.reskin() }) {
                     configuring = false
                     rotate()
                     showPause()
                 }.also { it.show() }
             }
             option("Restart game") { confirmRestart() }
-            option("Exit to games", danger) {
-                action {
-                    if (core.save(files.auto, allowFallback = !core.hardware)) {
-                        leaving = true
-                        finish()
-                    } else {
-                        toast("Couldn’t save progress.")
-                        confirmExit()
-                    }
-                }
-            }
+            if (friends) option("Change game") { showGames() }
+            option("Exit to games", danger) { if (friends) confirmEnd() else exit() }
             show()
         }
     }
@@ -641,7 +879,11 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         val waiting = multiplayer != null && page is ControllersPage.Phone
         val target = expected?.takeIf { (waiting || SystemClock.elapsedRealtime() < expectedUntil) && it < seatCount }
         if (target == null) expected = null
-        if (players.update(connected, guests, target) { kind(it, kinds) != Kind.GAMEPAD }) {
+        val guestPads = wifiSeats.values.filter { it.live && it.port < seatCount }
+        // Each Wi-Fi guest has one seat, whichever game is on.
+        for (seat in guestPads) if (players.pad(seat.port) == null) players.assign(seat.port, seat.pad)
+        val live = connected + guestPads.map { it.pad }
+        if (players.update(live, guests, target) { kind(it, kinds) != Kind.GAMEPAD }) {
             expected = null
             if (page is ControllersPage.Choose || page is ControllersPage.Phone) page = ControllersPage.All
             players.pad(target!!)?.let { toast("${it.name} is P${target + 1}") }
@@ -649,6 +891,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         for (p in players.ports) {
             val pad = players.pad(p) ?: continue
             // Once per connection, so a controller forgotten during play isn't saved again at once.
+            if (wifiSeats[p]?.pad == pad) continue
             if (recorded.add(pad.id)) saved.used(pad, kind(pad, kinds))
         }
         recorded.retainAll(connected.map { it.id }.toSet())
@@ -656,7 +899,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun kind(pad: PlayerInputs.Pad, kinds: Map<String, Kind>? = pairedKinds()) =
-        kinds?.get(pad.name)?.takeIf { it != Kind.GAMEPAD }
+        if (wifiSeats.values.any { it.pad == pad }) Kind.PHONE else kinds?.get(pad.name)?.takeIf { it != Kind.GAMEPAD }
             ?: if (peers.any { it.name == pad.name }) Kind.PHONE else Kind.GAMEPAD
 
     /** How many seats the game has now. NES has four only with the Four Score on. */
@@ -669,13 +912,20 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         page = first
         dialog.setOnDismissListener {
             if (multiplayer === dialog) {
+                cancelInvite()
                 multiplayer = null
                 joining = null
                 // Only a new controller while the sheet is open takes the chosen seat.
                 expected = null
             }
         }
-        dialog.setOnCancelListener { if (direct) resumeGame() else showPause() }
+        dialog.setOnCancelListener {
+            when {
+                inviting && page is ControllersPage.Phone -> { leaving = true; finish() }
+                direct -> resumeGame()
+                else -> showPause()
+            }
+        }
         dialog.setOnKeyListener { _, code, event ->
             val target = joining
             when {
@@ -706,8 +956,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     /** Puts [pad] in [port], after a warning if that ends Linked Play. */
     private fun choose(dialog: Sheet, port: Int, pad: PlayerInputs.Pad, confirmed: Boolean = false) {
         val from = players.port(pad.id)
+        if (wifiSeats[from]?.connected == true) return toast("Disconnect the Wi-Fi phone first.")
         if (from == port) return open(dialog, ControllersPage.All)
         if (sharing != null && (from == 1 || port == 1) && !confirmed) return open(dialog, ControllersPage.Move(port, pad))
+        wifiSeats[port]?.let(::dropWifi)
         players.place(port, pad)
         if (expected == port) expected = null
         toast("${pad.name} is P${port + 1}")
@@ -726,6 +978,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 p == 1 && sharing != null -> "Sharing game picture"
                 else -> "Connected"
             }, open = false, dim = false) { open(dialog, ControllersPage.Seat(p)) }
+            wifiSeats[p]?.connected == true -> seatCard(p, listOf(R.drawable.seat_phone), "Wi-Fi P${p + 1}", "Reconnecting…",
+                open = true, dim = true) { open(dialog, ControllersPage.Seat(p)) }
             name != null -> seatCard(p, me + if (waitingKind == Kind.GAMEPAD) R.drawable.seat_gamepad_off else waitingKind.icon,
                 name, if (waitingKind == Kind.GAMEPAD) "Turn it on to connect" else "Tap Reconnect on that device",
                 open = true, dim = true) { open(dialog, ControllersPage.Seat(p)) }
@@ -745,13 +999,19 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         publishPlayers()
         val kinds = pairedKinds()
         val current = page
+        if (current !is ControllersPage.Phone) cancelInvite()
         joining = (current as? ControllersPage.Choose)?.port
         back = if (current == ControllersPage.All) null else { -> open(dialog, current.parent ?: ControllersPage.All) }
         when (current) {
             ControllersPage.All -> {
                 page(if (seatCount == 1) "Your controller" else "Who’s playing?")
                 control(seatGrid((0 until seatCount).map { card(dialog, it, kinds) }))
-                if (BuildConfig.LINKED_PLAY) guestPhone()?.let { peer ->
+                if (wifiVideo != null) option("Stop Linked Play", close = false) {
+                    wifiVideo?.wantsVideo = false
+                    stopVideo()
+                    renderPlayers(dialog)
+                }
+                if (BuildConfig.LINKED_PLAY && wifiSeats[1] == null) guestPhone()?.let { peer ->
                     if (sharing == null) item("Start Linked Play", "Show the game on ${peer.name} too. Sound stays here.", close = true) {
                         startVideo(peer)
                         resumeGame()
@@ -762,7 +1022,11 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 }
                 if (players.ports.last >= 3) option(if (fourScore) "Use two players" else "Use 3–4 players") {
                     action {
-                        if (core.fourScore(!fourScore)) fourScore = !fourScore
+                        if (core.fourScore(!fourScore)) {
+                            fourScore = !fourScore
+                            if (!fourScore) wifiSeats.values.filter { it.port > 1 }.forEach(::dropWifi)
+                            tellGuests()
+                        }
                         else toast("Couldn’t change Four Score.")
                         paused = true
                         showPlayers()
@@ -775,6 +1039,14 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 val pad = players.pad(p)
                 val name = players.name(p) ?: return open(dialog, ControllersPage.All)
                 page("P${p + 1} · $name")
+                wifiSeats[p]?.let { seat ->
+                    item("Disconnect phone", "Release this seat", color = danger) {
+                        dropWifi(seat)
+                        open(dialog, ControllersPage.All)
+                    }
+                    option("Back", close = false) { open(dialog, ControllersPage.All) }
+                    return
+                }
                 val phone = pad != null && kind(pad, kinds) != Kind.GAMEPAD
                 if (pad == null) control(label("Not connected. Turn it on, or tap Reconnect on that device, and it takes this seat again.", 14f, muted))
                 item("Remove from game", when {
@@ -800,6 +1072,9 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             is ControllersPage.Choose -> {
                 val p = current.port
                 page("P${p + 1} plays with")
+                if (p > 0 && players.pad(p) == null) item("Invite a friend", "Join with another phone", R.drawable.seat_phone, color = mint) {
+                    open(dialog, ControllersPage.Phone(p))
+                }
                 if (p == 0) item("$thisDevice only", "Touchscreen", thisKind.icon,
                     if (players.pad(0) == null && !players.waiting(0)) "✓" else null) {
                     players.remove(0)
@@ -842,9 +1117,6 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     open(dialog, ControllersPage.All)
                     pairing.start()
                 }
-                if (p > 0) item("Use another phone", "It needs BitCaster too", R.drawable.seat_phone) {
-                    open(dialog, ControllersPage.Phone(p))
-                }
                 if (saved.all().isNotEmpty()) option("Manage saved controllers", close = false) {
                     open(dialog, ControllersPage.Saved(p))
                 }
@@ -852,25 +1124,32 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             }
             is ControllersPage.Phone -> {
                 val p = current.port
+                page("Invite P${p + 1} · ${files.game.nameWithoutExtension}")
+                back = {
+                    when {
+                        bluetoothOnly && BuildConfig.LINKED_PLAY -> {
+                            bluetoothOnly = false
+                            expected = null
+                            renderPlayers(dialog)
+                        }
+                        inviting -> dialog.cancel()
+                        else -> open(dialog, ControllersPage.Choose(p))
+                    }
+                }
+                if (BuildConfig.LINKED_PLAY && !bluetoothOnly && players.pad(p) == null) {
+                    expected = null
+                    return offerWifi(dialog, p)
+                }
                 expect(p)
-                page("Add a phone as P${p + 1}")
-                control(label("On the other phone, open BitCaster and tap:\n1.  Use this device as a gamepad\n2.  Start controller\n" +
-                    "3.  Find host phone, then choose ${hostName()}" +
-                    if (saved.all().any { it.kind != Kind.GAMEPAD }) "\n\nPlayed together before? Tap Reconnect there instead." else "", 15f).apply {
-                    maxLines = 10
-                    setLineSpacing(0f, 1.25f)
+                control(label("On the other phone, choose Play with a friend → Join over Bluetooth → Find host phone. " +
+                    "Select ${hostName()} or tap Reconnect if you’ve played together before.", 15f).apply {
+                    maxLines = 8
                     setPadding(dp(10), 0, dp(10), dp(8))
                 })
                 item("Make ${thisDevice.lowercase()} visible", "Only if the other phone can’t find it") {
                     hostVisibility.request()
                 }
-                item("Share BitCaster", ShareApp.DETAIL) {
-                    ShareApp.open(this@GameActivity)
-                }
-                option("Cancel", close = false) {
-                    expected = null
-                    open(dialog, ControllersPage.Choose(p))
-                }
+                option(if (bluetoothOnly) "Back to QR code" else "Cancel invitation", close = false) { back?.invoke() }
             }
             is ControllersPage.Saved -> {
                 page("Saved controllers")
@@ -974,9 +1253,9 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             tilt.stop()
             activePlay.stop()
         }
-        pad.active(ActiveInput.idle)
-        pad.tilt(0, 0)
-        pad.release()
+        pad?.active(ActiveInput.idle)
+        pad?.tilt(0, 0)
+        pad?.release()
         players.clear()
     }
 
@@ -1047,7 +1326,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             MotionEvent.ACTION_DOWN -> {
                 main.removeCallbacks(dim)
                 brightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
-                if (::pad.isInitialized) pad.skipBoot()
+                pad?.skipBoot()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touchBrightness()
         }
@@ -1070,6 +1349,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     companion object {
+        // LibretroDroid has process-wide native state. Never run two games at once.
+        private var owner: GameActivity? = null
         const val EXTRA_GAME = "game"
         const val EXTRA_CONTINUE = "continue"
         const val EXTRA_FRIEND = "friend"

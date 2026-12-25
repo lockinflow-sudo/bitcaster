@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 private const val LATEST = "https://github.com/lockinflow-sudo/bitcaster/releases/latest"
 
 private enum class Page(val title: String) {
-    MENU("Settings"), GAMEPLAY("Gameplay"), DISPLAY("Display"), CONTROLLER_MENU("Controllers"), HELP("Help and about"),
+    MENU("Settings"), GAMEPLAY("Gameplay"), DISPLAY("Display"), HELP("Help and about"),
     MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour"), LICENSES("Licenses"), LICENSE("License"),
     CONTROLLERS("Saved controllers"), FORGET("Forget")
 }
@@ -26,7 +26,7 @@ private enum class Page(val title: String) {
  */
 internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = Feedback(this),
     active: ActiveSensor = ActiveSensor(this), help: (() -> Unit)? = null,
-    controller: (() -> Unit)? = null, storage: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
+    storage: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
     val sheet = Sheet(this, Page.MENU.title)
     var page = Page.MENU
     var license = License.BITCASTER
@@ -436,11 +436,7 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         val canRotate = AutoRotate.available(this)
         sheet.addEntry(entry(Page.DISPLAY.title,
             "${Skins.summary}  ·  Auto-rotate ${on(AutoRotate.enabled(this) && canRotate)}") { open(Page.DISPLAY) })
-        sheet.addEntry(entry(Page.CONTROLLER_MENU.title,
-            if (controller != null) "${savedSummary()}  ·  Use this device as a gamepad" else savedSummary()) {
-            // In a game, the only controller setting is the saved list.
-            open(if (controller != null) Page.CONTROLLER_MENU else Page.CONTROLLERS)
-        })
+        sheet.addEntry(entry("Controllers", savedSummary()) { open(Page.CONTROLLERS) })
         if (storage != null) sheet.addEntry(entry("Storage", "Space your games use  ·  Limit " +
             Storage.limit(this).let { if (it == 0L) "off" else Storage.limitSize(this, it) }) {
             sheet.dismiss()
@@ -492,14 +488,6 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         rotation.addView(label(if (canRotate) "Turns BitCaster with your device, even if Android’s auto-rotate is off."
             else "Auto-rotate needs an accelerometer.", 14f, muted))
         sheet.addEntry(rotation)
-    }
-
-    fun showControllerMenu() {
-        sheet.addEntry(entry(Page.CONTROLLERS.title, savedSummary()) { open(Page.CONTROLLERS) })
-        if (controller != null) sheet.addEntry(entry("Use this device as a gamepad", "Join a game on another phone via Bluetooth") {
-            sheet.dismiss()
-            controller()
-        })
     }
 
     fun showHelp() {
@@ -705,7 +693,6 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             Page.TILT, Page.ACTIVE -> { -> open(Page.MOTION) }
             Page.MOTION, Page.VIBRATION -> { -> open(Page.GAMEPLAY) }
             Page.SKIN -> { -> open(Page.DISPLAY) }
-            Page.CONTROLLERS -> { -> open(if (controller != null) Page.CONTROLLER_MENU else Page.MENU) }
             Page.LICENSES -> { -> open(Page.HELP) }
             Page.LICENSE -> { -> open(Page.LICENSES) }
             Page.FORGET -> { -> open(Page.CONTROLLERS) }
@@ -717,7 +704,6 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             Page.MENU -> showMenu()
             Page.GAMEPLAY -> showGameplay()
             Page.DISPLAY -> showDisplay()
-            Page.CONTROLLER_MENU -> showControllerMenu()
             Page.HELP -> showHelp()
             Page.MOTION -> showMotion()
             Page.TILT -> sheet.control(tiltPage)

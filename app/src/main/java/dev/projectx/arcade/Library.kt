@@ -49,3 +49,7 @@ internal fun List<LibraryGame>.page(console: Console?, query: String? = null): L
     val resume = if (text == null) matches.maxByOrNull { it.lastPlayed }?.takeIf { it.saved } else null
     return LibraryPage(resume, if (resume == null) matches else matches.filterNot { it === resume })
 }
+
+/** Hosting always includes the resume slot, regardless of the current shelf filter. */
+internal fun List<LibraryGame>.hostGames() = filter { !it.console.handheld && it.console.available }
+    .sortedWith(compareByDescending<LibraryGame> { it.lastPlayed }.thenBy { it.sortTitle })

@@ -15,5 +15,5 @@ internal enum class License(val title: String, val about: String, val file: Stri
     PPSSPP("PPSSPP", "PSP  ·  GPL-2.0 or later", "gpl-2.0.txt"),
     LIBRETRODROID("LibretroDroid", "Runs the emulator cores  ·  GPL-3.0", "gpl-3.0.txt"),
     LIBRETRO("libretro-common", "Used by LibretroDroid  ·  MIT", "mit-libretro.txt"),
-    APACHE("AndroidX, Kotlin and Oboe", "App libraries and sound  ·  Apache-2.0", "apache-2.0.txt");
+    APACHE("AndroidX, Kotlin, Oboe and ZXing", "App libraries, sound and QR codes  ·  Apache-2.0", "apache-2.0.txt");
 }
