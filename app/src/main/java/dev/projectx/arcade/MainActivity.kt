@@ -621,6 +621,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        CarControls.phone(this)
+    }
+
+    override fun onPause() {
+        CarControls.leave(this)
+        super.onPause()
+    }
+
     override fun onStart() {
         super.onStart()
         // The setting may have changed in a game.
@@ -842,11 +852,13 @@ class MainActivity : ComponentActivity() {
             filter = null
             setSearch(false)
         }
+        val screen = CarScreenActivity.active
         val launch = Intent(this, GameActivity::class.java)
+            .putExtra(GameActivity.EXTRA_CAR, screen != null)
             .putExtra(GameActivity.EXTRA_GAME, game.absolutePath)
             .putExtra(GameActivity.EXTRA_CONTINUE, resume)
             .putExtra(GameActivity.EXTRA_FRIEND, friend)
-        if (friend) friendSetup.launch(launch) else startActivity(launch)
+        if (friend && screen == null) friendSetup.launch(launch) else (screen ?: this).startActivity(launch)
     }
 }
 

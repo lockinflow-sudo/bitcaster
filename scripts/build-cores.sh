@@ -39,6 +39,7 @@ common_ldflags="-flto=thin -Wl,--gc-sections,--icf=safe,-O2,-z,max-page-size=163
 echo "==> Building patched LibretroDroid (0.14.0 + serializeState/serializeSRAM leak fix)"
 lrd=$work/LibretroDroid
 checkout Swordfish90/LibretroDroid 8835c3098514390a271e36983957f7bb5f40abf1 "$lrd" "$root/scripts/cores/frontend.patch"
+checkout Swordfish90/LibretroDroid 8835c3098514390a271e36983957f7bb5f40abf1 "$lrd" "$root/scripts/cores/car-audio.patch"
 git -C "$lrd" submodule update --init --jobs "$jobs" --depth 1
 cmake -S "$lrd/libretrodroid/src/main/cpp" -B "$lrd/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \

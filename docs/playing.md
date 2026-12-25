@@ -2,6 +2,27 @@
 
 How the controls and settings work. To install the app and add games, start with the [README](../README.md).
 
+## Android Auto preview
+
+Use a phone running Android 15 or later and a compatible Android Auto head unit while parked. The game and saves stay on the phone.
+
+1. Add games to BitCaster on the phone. If you want a physical gamepad, pair it with the phone.
+2. Open BitCaster from the Android Auto launcher. Leave the dashboard on the screen asking you to choose a game.
+3. Open BitCaster on the same phone and start or resume a game. The dashboard shows the game. The phone shows the touch controller. Keep BitCaster open on the phone for gamepad input.
+4. Use the phone's menu key for the pause menu on the dashboard. Exit the game before disconnecting.
+
+On builds with [Android Auto audio support](cores.md#android-auto-audio), tap **Audio · Low latency** on the dashboard before choosing a game to switch to **Standard**. The setting is remembered for both wired and wireless Android Auto. To change it during a session, choose **Pause → Exit to games** first. Phone and TV play keep their usual settings.
+
+To compare, jump in Robot Hop and listen for the jump sound. Low latency reduces the emulator’s audio queue. If sound crackles, drops out or plays through the wrong speaker, try Standard. The receiver may still delay the sound.
+
+Wireless Android Auto can delay car sound by about half a second. A USB connection avoids this. If you stay wireless, open **Pause → Sound**, or tap **Sound** on the dashboard before choosing a game:
+
+- **Car speakers** is the default.
+- **Car speakers · Voice channel (test)** sends the sound the way navigation prompts go. It may arrive sooner on some receivers, but can sound worse or lower other audio.
+- **Phone or wired headphones** plays the sound from the phone, without Android Auto's delay.
+
+The dashboard picture fills the screen by default, which stretches most games. Use **Pause → Picture** to choose Original or Zoom. BitCaster remembers this for each console, separately from the TV setting.
+
 ## TV performance
 
 On the host, open **Pause → TV rendering**. Start with **1080p · Balanced**. If the picture stutters, try **720p · Performance** in the same part of the game. The choice applies immediately and carries over to future games. It limits the size of the picture BitCaster draws. Smart View and the TV still control the wireless stream and display settings.

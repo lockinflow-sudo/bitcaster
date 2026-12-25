@@ -107,7 +107,11 @@ internal class GamepadView(
         }
     }
     private val castKey = View(context).apply {
-        contentDescription = if (casting) "Playing on TV. Play on phone" else "Play on TV"
+        contentDescription = when {
+            monitor?.androidAuto == true -> "Playing on Android Auto. Pause game"
+            casting -> "Playing on TV. Play on phone"
+            else -> "Play on TV"
+        }
         setOnClickListener { listener.onCast() }
     }
 

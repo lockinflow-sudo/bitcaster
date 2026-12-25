@@ -17,6 +17,10 @@ fi
 if ! git -C "$dir" apply --reverse --check "$patch" 2>/dev/null; then
     git -C "$dir" apply "$patch"
 fi
+audio=$PWD/scripts/cores/car-audio.patch
+if ! git -C "$dir" apply --reverse --check "$audio" 2>/dev/null; then
+    git -C "$dir" apply "$audio"
+fi
 git -C "$dir" submodule update --init --depth 1
 cmake -S "$dir/libretrodroid/src/main/cpp" -B "$dir/build-$abi" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$abi" \

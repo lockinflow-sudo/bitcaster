@@ -13,6 +13,7 @@ import android.hardware.input.InputManager
 import android.os.*
 import android.text.format.DateUtils
 import android.view.*
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +32,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     private lateinit var files: GameFiles
     private lateinit var core: Session
     private var pad: GamepadView? = null
+    private val car by lazy { intent.getBooleanExtra(EXTRA_CAR, false) }
     private val feedback by lazy { Feedback(this) }
     private var impacts: Job? = null
     private val activePlay by lazy { ActiveSensor(this) }
@@ -43,8 +45,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     private val tvPrefs by lazy { getSharedPreferences("tv", MODE_PRIVATE) }
     private lateinit var console: Console
     private val picture get() = TvPicture.entries.firstOrNull {
-        it.name == tvPrefs.getString("picture.$console", null)
-    } ?: TvPicture.ORIGINAL
+        it.name == tvPrefs.getString(pictureKey, null)
+    } ?: if (car) TvPicture.FULL else TvPicture.ORIGINAL
+    private val pictureKey get() = if (car) "picture.car.$console" else "picture.$console"
+    private var carFrame: FrameLayout? = null
     private val smooth get() = tvPrefs.getBoolean("smooth.$console", false)
     private val pspScale get() = tvPrefs.getInt("pspScale", 1).coerceIn(1, 4)
     private val tvHeight get() = if (tvPrefs.getBoolean("performance", false)) 720 else 1080
@@ -318,6 +322,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         override fun onInputDeviceChanged(id: Int) = updateControllers()
     }
     private val main = Handler(Looper.getMainLooper())
+    private var carFrames: CarFrames? = null
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
     private val listener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = recheck()
@@ -337,6 +342,11 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         val psp = console == Console.PSP
         if (console.hardware && getSystemService(android.app.ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion < 0x30000) {
             toast("${console.label} needs OpenGL ES 3.")
+            finish()
+            return
+        }
+        if (car && (Build.VERSION.SDK_INT < 35 || display?.displayId == Display.DEFAULT_DISPLAY)) {
+            toast("Launch from Android Auto while parked.")
             finish()
             return
         }
@@ -406,7 +416,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 finish()
                 return@launch
             }
-            if (!phoneChosen) Tv.find(this@GameActivity)?.let { display ->
+            if (!car && !phoneChosen) Tv.find(this@GameActivity)?.let { display ->
                 try {
                     tv = TvScreen(this@GameActivity, display).also { it.show() }
                 } catch (_: RuntimeException) {
@@ -434,6 +444,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     Variable("ppsspp_auto_frameskip", "disabled"),
                     Variable("ppsspp_software_rendering", "disabled"),
                 )
+                if (car && BuildConfig.CAR_AUDIO && fastCarAudio) {
+                    variables = variables + Variable("bitcaster_car_audio", "low_latency")
+                }
+                if (car && BuildConfig.CAR_AUDIO) variables = variables + carOutput()
                 rumbleEventsEnabled = feedback.available
                 // Give the audio buffer more headroom during casting.
                 preferLowLatencyAudio = tv == null
@@ -451,15 +465,22 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     }
                 })
             }
+            if (car && Build.VERSION.SDK_INT >= 35) {
+                val hz = display?.refreshRate ?: 60f
+                carFrames = CarFrames(view, hz, main)
+                if (BuildConfig.DEBUG) android.util.Log.d("BitCasterPerf", "Android Auto display: $hz Hz")
+            }
             core = Session(view, files)
             val player = Player.P1
             monitor = tv?.let { LinkMonitor(this@GameActivity, player, game.nameWithoutExtension, it.display.name, sessionStart) }
             casting.value = tv?.let { PlayerLink.Cast(game.nameWithoutExtension, it.display.name, sessionStart) }
-            pad = GamepadView(this@GameActivity, monitor ?: view, player, this@GameActivity,
-                console, monitor != null, feedback,
-                openPlayers = if (players.ports.last > 0) ::openPlayers else null).also {
-                it.showGuests(seats.value)
-                if (savedInstanceState != null) it.skipBoot()
+            if (!car) {
+                pad = GamepadView(this@GameActivity, monitor ?: view, player, this@GameActivity,
+                    console, monitor != null, feedback,
+                    openPlayers = if (players.ports.last > 0) ::openPlayers else null).also {
+                    it.showGuests(seats.value)
+                    if (savedInstanceState != null) it.skipBoot()
+                }
             }
             launch(start = CoroutineStart.UNDISPATCHED) {
                 view.getRumbleEvents().collect { event ->
@@ -490,7 +511,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     if (playing) core.refresh()
                 }
             }
-            setContentView(pad)
+            if (car) carFrame = FrameLayout(this@GameActivity).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                addView(view, FrameLayout.LayoutParams(-1, -1))
+                addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitCar() }
+            }
+            setContentView(pad ?: carFrame ?: view)
             tv?.attachGame(view, tvHeight, console.aspect, picture)
             syncPlayback()
             displays.registerDisplayListener(listener, main)
@@ -498,7 +524,27 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         }
     }
 
+    internal val acceptsPhoneInput get() = car && playing && core.ready
+
+    internal fun phonePad(phone: MainActivity): GamepadView {
+        val status = LinkMonitor(phone, Player.P1, files.game.nameWithoutExtension,
+            "Android Auto", sessionStart, androidAuto = true)
+        status.running = playing
+        monitor = status
+        return GamepadView(phone, status, Player.P1, this, console, true, feedback).also {
+            pad = it
+            it.showGuests(seats.value)
+        }
+    }
+
+    internal fun detachPhone() {
+        clearPad()
+        pad = null
+        monitor = null
+    }
+
     private fun rotate() {
+        if (car) return
         requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this), style.diamond)
     }
 
@@ -558,6 +604,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         displays.unregisterDisplayListener(listener)
         main.removeCallbacksAndMessages(null)
         sheet?.dismiss()
+        if (car) CarControls.game(this, false)
         if (owner === this) owner = null
         if (WifiParty.host === party) WifiParty.host = null
         if (owner == null && isFinishing) WifiParty.close()
@@ -586,9 +633,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         }) toast("Active Play unavailable. Use the touch controls.")
         monitor?.running = playing
         core.running(playing)
+        carFrames?.running = playing
+        if (car) CarControls.game(this, resumed && !leaving && core.ready)
     }
 
     private fun recheck() {
+        if (car) return
         main.removeCallbacks(checkScreens)
         main.postDelayed(checkScreens, 450)
     }
@@ -688,22 +738,45 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         recheck()
     }
 
+    private fun fitCar() {
+        val frame = carFrame ?: return
+        if (frame.width > 0 && frame.height > 0)
+            picture.fit(core.view, frame.width.toFloat() / frame.height, console.aspect)
+    }
+
+    private fun showPicture(title: String, back: () -> Unit) {
+        sheet = Sheet(this, title, "Full screen stretches the picture. Zoom keeps proportions but can cut off scores and menus.").apply {
+            setOnCancelListener { back() }
+            for (mode in TvPicture.entries) {
+                option(mode.label, if (mode == picture) mint else android.graphics.Color.WHITE) {
+                    tvPrefs.edit().putString(pictureKey, mode.name).apply()
+                    tv?.resizeGame(tvHeight, mode)
+                    fitCar()
+                    back()
+                }
+            }
+        }.also { it.show() }
+    }
+
+    private fun showCarSound() {
+        sheet = Sheet(this, "Sound", "Wireless Android Auto delays car sound. The phone plays it right away. The voice channel is a test and may sound worse.").apply {
+            setOnCancelListener { showPause() }
+            for (sound in CarSound.entries) {
+                option(sound.label, if (sound == carSound) mint else android.graphics.Color.WHITE) {
+                    carSound = sound
+                    action { if (!core.output(carOutput())) toast("Restart the game to change the sound.") }
+                }
+            }
+        }.also { it.show() }
+    }
+
     private var sheetHasTv = false
     private fun showTvRendering() {
         val activity = this
         sheet = Sheet(this, "TV rendering", "Picture and graphics are saved for ${console.label}. Lower the output limit for all games if the TV stutters.").apply {
             setOnCancelListener { showPause() }
             option("Picture · ${picture.label}") {
-                sheet = Sheet(activity, "TV picture", "Full screen stretches the picture. Zoom keeps proportions but can cut off scores and menus.").apply {
-                    setOnCancelListener { showTvRendering() }
-                    for (mode in TvPicture.entries) {
-                        option(mode.label, if (mode == picture) mint else android.graphics.Color.WHITE) {
-                            tvPrefs.edit().putString("picture.$console", mode.name).apply()
-                            tv?.resizeGame(tvHeight, mode)
-                            showTvRendering()
-                        }
-                    }
-                }.also { it.show() }
+                showPicture("TV picture") { showTvRendering() }
             }
             if (console == Console.PSP) {
                 option("PSP resolution · ${pspScale}×") {
@@ -740,7 +813,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     /** Another player is here, or on their way back. */
-    private val friends get() = players.ports.drop(1).any { players.pad(it) != null } || wifiSeats.values.any { it.connected }
+    private val friends get() = !car && (players.ports.drop(1).any { players.pad(it) != null } || wifiSeats.values.any { it.connected })
 
     private fun exit() = action {
         if (core.save(files.auto, allowFallback = !core.hardware)) {
@@ -802,7 +875,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             choosing = false
             welcomeGuests()
         }
-        val connected = Tv.find(this)
+        val connected = if (car) null else Tv.find(this)
         sheetHasTv = connected != null
         val last = files.quick.lastModified()
         val time = if (last == 0L) "No manual save yet" else "Last save · " +
@@ -815,14 +888,16 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             option("Load", enabled = last != 0L) {
                 action { toast(if (core.restore(files.quick)) "Loaded" else "Couldn’t load that save.") }
             }
-            option(if (tv == null) "Play on TV" else "Play on phone") {
+            if (!car) option(if (tv == null) "Play on TV" else "Play on phone") {
                 phoneChosen = tv != null
                 if (tv == null && connected == null) {
                     Tv.openCastSettings(this@GameActivity)
                     resumeGame()
                 } else switchDisplay()
             }
-            option("TV rendering · ${tvHeight}p") { showTvRendering() }
+            if (car) option("Picture · ${picture.label}") { showPicture("Dashboard picture") { showPause() } }
+            if (car && BuildConfig.CAR_AUDIO) option("Sound · ${carSound.label}") { showCarSound() }
+            if (!car) option("TV rendering · ${tvHeight}p") { showTvRendering() }
             if (connected != null) option("Stop casting") {
                 action {
                     if (core.save(files.auto, allowFallback = !core.hardware)) {
@@ -866,6 +941,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
 
     /** The bezel's cast key: send the game to the TV, or bring it back, without opening the pause menu. */
     override fun onCast() {
+        if (car) return onMenu()
         if (!playing || busy || leaving || !::core.isInitialized || !core.ready) return
         phoneChosen = tv != null
         if (tv == null && Tv.find(this) == null) Tv.openCastSettings(this) else switchDisplay()
@@ -1253,6 +1329,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             tilt.stop()
             activePlay.stop()
         }
+        clearPad()
+    }
+
+    private fun clearPad() {
         pad?.active(ActiveInput.idle)
         pad?.tilt(0, 0)
         pad?.release()
@@ -1349,7 +1429,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     companion object {
-        // LibretroDroid has process-wide native state. Never run two games at once.
+        const val EXTRA_CAR = "car"
+        // LibretroDroid has process-wide native state. Never start two games across tasks.
         private var owner: GameActivity? = null
         const val EXTRA_GAME = "game"
         const val EXTRA_CONTINUE = "continue"

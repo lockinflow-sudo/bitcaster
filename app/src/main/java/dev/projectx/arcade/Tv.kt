@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import kotlin.math.roundToInt
 import android.os.Handler
 import android.os.Looper
@@ -113,9 +114,7 @@ class TvScreen(context: Context, display: Display) : Presentation(context, displ
         val (w, h) = tvBuffer(frame.width, frame.height, limit)
         val view = frame.getChildAt(0) as? SurfaceView ?: return
         view.holder.setFixedSize(w, h)
-        val (x, y) = picture.scale(w.toFloat() / h, aspect)
-        view.scaleX = x
-        view.scaleY = y
+        picture.fit(view, w.toFloat() / h, aspect)
     }
 }
 
@@ -138,6 +137,12 @@ internal enum class TvPicture(val label: String) {
             FULL -> x to y
             ZOOM -> maxOf(x, y) to maxOf(x, y)
         }
+    }
+
+    fun fit(view: View, screen: Float, game: Float) {
+        val (x, y) = scale(screen, game)
+        view.scaleX = x
+        view.scaleY = y
     }
 }
 

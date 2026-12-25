@@ -9,7 +9,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
     <application
+        android:appCategory="game"
         android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -58,6 +61,17 @@
                 <data android:mimeType="application/x-snes-rom" />
                 <data android:mimeType="application/vnd.nintendo.snes.rom" />
                 <data android:mimeType="application/x-cue" />
+            </intent-filter>
+        </activity>
+        <!-- Separate task so opening the phone launcher doesn't move the game off the head unit. -->
+        <activity
+            android:name=".CarScreenActivity"
+            android:taskAffinity="${applicationId}.car"
+            android:excludeFromRecents="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
             </intent-filter>
         </activity>
         <activity
