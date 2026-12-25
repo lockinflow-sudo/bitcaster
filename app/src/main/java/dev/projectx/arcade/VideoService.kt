@@ -124,9 +124,18 @@ internal class GameVideo(
             if (SystemClock.uptimeMillis() >= deadline) return
             fun send() = runCatching { peer.sendBytes(FRAME, jpeg.toByteArray()) }
             fun retry() {
-                // A paused game has no new picture. Repeat the last one, or the guest would think the video ended.
-                if (jpeg.size() in 1..LinkedVideo.MAX_FRAME && SystemClock.uptimeMillis() >= last + 1000) send()
-                else capture.postDelayed({ copy() }, 50)
+                // A paused game has no new picture. Repeat the last one, or a blank one if sharing started while
+                // paused, or the guest would think the video ended.
+                if (SystemClock.uptimeMillis() < last + 1000) {
+                    capture.postDelayed({ copy() }, 50)
+                    return
+                }
+                if (jpeg.size() !in 1..LinkedVideo.MAX_FRAME) {
+                    jpeg.reset()
+                    bitmap.eraseColor(android.graphics.Color.BLACK)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, jpeg)
+                }
+                send()
             }
             try {
                 val (x, y, w, h) = gameArea(surface.holder.surfaceFrame.width(), surface.holder.surfaceFrame.height(), aspect)
