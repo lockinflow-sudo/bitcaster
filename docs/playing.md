@@ -7,21 +7,25 @@ How the controls and settings work. To install the app and add games, start with
 Use a phone running Android 15 or later and a compatible Android Auto head unit while parked. The game and saves stay on the phone.
 
 1. Add games to BitCaster on the phone. If you want a physical gamepad, pair it with the phone.
-2. Open BitCaster from the Android Auto launcher. Leave the dashboard on the screen asking you to choose a game.
+2. Open BitCaster from the Android Auto launcher. The dashboard shows a controller, your phone's name and **Choose a game on your phone**.
 3. Open BitCaster on the same phone and start or resume a game. The dashboard shows the game. The phone shows the touch controller. Keep BitCaster open on the phone for gamepad input.
-4. Use the phone's menu key for the pause menu on the dashboard. Exit the game before disconnecting.
+4. Use the phone's menu key, or swipe back, to pause. The menu opens on the phone and the dashboard shows **Paused**. If you leave BitCaster on the phone while the menu is open, it moves to the dashboard. Exit the game before disconnecting.
 
-On builds with [Android Auto audio support](cores.md#android-auto-audio), tap **Audio · Low latency** on the dashboard before choosing a game to switch to **Standard**. The setting is remembered for both wired and wireless Android Auto. To change it during a session, choose **Pause → Exit to games** first. Phone and TV play keep their usual settings.
+On a gamepad, press **Select** and **Start** together (**−** and **+** on some) to open the menu on the dashboard instead. A Guide or PS button may work too, but Android often keeps Home for itself. Move with the d-pad or left stick. The menu says which buttons choose and go back. Tap **Open menu here** on the phone for the full menu.
 
-To compare, jump in Robot Hop and listen for the jump sound. Low latency reduces the emulator’s audio queue. If sound crackles, drops out or plays through the wrong speaker, try Standard. The receiver may still delay the sound.
+With a gamepad connected and BitCaster open on the phone, you can also pick games on the dashboard. Press **A** (✕ on PlayStation) or **Start** on the start screen, or choose **Change game** in the gamepad's menu. Games are listed by when you last played them, and continue where you left off. **L1** and **R1** switch systems. Changing games saves the current one first. Controllers don't tell Android whether **A** is the bottom or right button, so BitCaster learns it from the button you press here.
 
-Wireless Android Auto can delay car sound by about half a second. A USB connection avoids this. If you stay wireless, open **Pause → Sound**, or tap **Sound** on the dashboard before choosing a game:
+If you leave BitCaster on the phone or its screen turns off during a game, the game pauses and saves. Open BitCaster on the phone again, or choose **Resume** or **Exit to games** on the dashboard.
+
+Games play through the car speakers. Wireless Android Auto can delay car sound by about half a second. A USB connection avoids this. On builds with [Android Auto audio support](cores.md#android-auto-audio), you can also choose another sound output in **Pause → Sound**. BitCaster remembers the choice for that game. To change what other games use, open **Settings → Android Auto**:
 
 - **Car speakers** is the default.
 - **Car speakers · Voice channel (test)** sends the sound the way navigation prompts go. It may arrive sooner on some receivers, but can sound worse or lower other audio.
 - **Phone or wired headphones** plays the sound from the phone, without Android Auto's delay.
 
-The dashboard picture fills the screen by default, which stretches most games. Use **Pause → Picture** to choose Original or Zoom. BitCaster remembers this for each console, separately from the TV setting.
+**Low latency audio**, on the same page, shortens the emulator's audio queue for wired and wireless Android Auto. If sound crackles, drops out or plays through the wrong speaker, turn it off. It applies to the next game you start. Phone and TV play keep their usual settings.
+
+The dashboard picture fills the screen by default, which stretches most games. Use **Pause → Picture** on the phone to choose Original or Zoom. The dashboard changes as you tap, so you can compare them. BitCaster remembers this for each console, separately from the TV setting.
 
 ## TV performance
 
@@ -42,6 +46,8 @@ The phone always controls P1. A gamepad in P1 shares it with the touchscreen, so
 - **Pair a controller** — Put it in pairing mode, tap the seat you want, then **Pair a new controller**. Allow **Nearby devices** if prompted, and choose it in Android’s picker. It takes the seat you tapped. The picker lists likely controllers only. If yours is missing, choose **Show all Bluetooth devices**.
 - **Saved controllers** — Controllers you’ve used are listed when you tap a seat. Choose one, then turn it on, and it takes that seat. To forget one, tap a seat, then **Manage saved controllers**, or open **Settings → Controllers** in the library. The list stays on your device.
 - **Move or swap** — Tap a seat, then a connected controller, or press a button on the controller you want. If both already have seats, they swap.
+- **Pause** — Press **Select** and **Start** together (**−** and **+** on some). Home may go to Android instead.
+- **Left stick** — Many PlayStation games only read the d-pad, so a gamepad's left stick works as both there. If a game that uses the stick feels too sensitive, open **Pause → Left stick** and choose **Stick only**. The choice is saved for each game.
 - **Remove or disconnect** — Tap a connected seat. **Remove from game** keeps the controller connected but out of the game until you choose it again. **Disconnect controller** opens Android’s Bluetooth settings. A phone used as a controller disconnects at once.
 - **Three or four players** — Choose **Use 3–4 players** for a compatible NES game. Choose **Use two players** to turn the adapter off.
 

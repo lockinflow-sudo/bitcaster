@@ -51,5 +51,9 @@ internal fun List<LibraryGame>.page(console: Console?, query: String? = null): L
 }
 
 /** Hosting always includes the resume slot, regardless of the current shelf filter. */
-internal fun List<LibraryGame>.hostGames() = filter { !it.console.handheld && it.console.available }
-    .sortedWith(compareByDescending<LibraryGame> { it.lastPlayed }.thenBy { it.sortTitle })
+internal fun List<LibraryGame>.hostGames() = filter { !it.console.handheld && it.console.available }.recent()
+
+internal fun List<LibraryGame>.recent() = sortedWith(compareByDescending<LibraryGame> { it.lastPlayed }.thenBy { it.sortTitle })
+
+/** The systems to step through with L1 and R1. Null is every system. */
+internal fun List<LibraryGame>.systems(): List<Console?> = listOf(null) + Console.entries.filter { system -> any { it.console == system } }

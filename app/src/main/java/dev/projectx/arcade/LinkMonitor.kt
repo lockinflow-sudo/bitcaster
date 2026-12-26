@@ -11,9 +11,11 @@ import kotlin.math.*
 
 /** The small monitor alone ticks while the TV is active. */
 internal class LinkMonitor(
-    context: Context, private val player: Player, private val title: String, private val tv: String,
+    context: Context, private val player: Player, var title: String, private val tv: String,
     private val session: Long, val androidAuto: Boolean = false,
     private val wifi: Boolean = false,
+    /** Shown with the BitCaster mark while no game is running, in place of the player and the clock. */
+    private val status: String? = null,
 ) : View(context) {
     private val pulse = Path()
     private val painter = Circuit()
@@ -50,7 +52,8 @@ internal class LinkMonitor(
             val link = if (androidAuto) "CAR LINK" else if (wifi) "WI-FI LINK" else "TV LINK"
             label(link, w / 2 - if (wifi) 13 else 10, h * .11f, 7f, pc, true)
             repeat(4) { box(w / 2 + 12 + it * 3.7f, h * .11f + 1 - it * 2, 2f, 3f + it * 2, 0f, pc) }
-            label(player.name, w / 2, h * .32f, 26f, pc, true)
+            if (status == null) label(player.name, w / 2, h * .32f, 26f, pc, true)
+            else mark(w / 2, h * .32f, 27f)
             fit(title, w / 2, h * .745f, 7.5f, 5.8f, 0xffeffbff, true, w - 10)
             fit(tv, w / 2, h * .85f, 6f, 5f, 0xffb5c6dc, true, w - 10)
             for (i in 0..(h / 2).toInt()) line(0f, i * 2f, w, i * 2f, 0x2211051c, .4f)
@@ -90,14 +93,14 @@ internal class LinkMonitor(
             brush.alpha = 255
             brush.strokeWidth = 1.45f
             canvas.drawPath(pulse, brush)
-            label(stamp, w / 2, h * .93f, 7f, pc, true)
+            label(status ?: stamp, w / 2, h * .93f, 7f, pc, true)
 
         }
         // Input redraws early. Replace the pending tick, or each press would add another one.
         removeCallbacks(tick)
         if (running) {
             val active = now - blips[(index + blips.lastIndex) % blips.size] < 1100
-            postDelayed(tick, if (active) 100L else 1000L)
+            postDelayed(tick, if (active || status != null) 100L else 1000L)
         }
     }
 }

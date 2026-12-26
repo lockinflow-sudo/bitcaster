@@ -21,6 +21,21 @@ internal object Keys {
     val shape = Path().apply { moveTo(0f, -12f); lineTo(12f, 9f); lineTo(-12f, 9f); close() }
 }
 
+/** The lit trace from the d-pad (side 0) or the face keys, down and across to the lever that sits under it. */
+internal fun PadLayout.lead(side: Int): Path {
+    val sign = if (side == 0) 1 else -1
+    val key = if (side == 0) pad else b
+    val lever = if (side == 0) select else start
+    val bend = lever.y - 12
+    return Path().apply {
+        moveTo(key.cx, key.cy)
+        lineTo(key.cx, bend - 8)
+        lineTo(key.cx + if (lever.cx < key.cx) -8 else 8, bend)
+        lineTo(lever.cx - 30 * sign, bend)
+        lineTo(lever.cx - 30 * sign, lever.cy)
+    }
+}
+
 internal fun Circuit.sockets(l: PadLayout) {
     val d = l.pad
     dot(d.cx, d.cy, d.w / 2 + 8, t(0x9e090918))

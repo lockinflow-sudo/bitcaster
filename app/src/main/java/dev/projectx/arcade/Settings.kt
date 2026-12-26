@@ -17,7 +17,7 @@ private const val LATEST = "https://github.com/lockinflow-sudo/bitcaster/release
 private enum class Page(val title: String) {
     MENU("Settings"), GAMEPLAY("Gameplay"), DISPLAY("Display"), HELP("Help and about"),
     MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour"), LICENSES("Licenses"), LICENSE("License"),
-    CONTROLLERS("Saved controllers"), FORGET("Forget")
+    CONTROLLERS("Saved controllers"), CAR("Android Auto"), FORGET("Forget")
 }
 
 /**
@@ -437,6 +437,8 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         sheet.addEntry(entry(Page.DISPLAY.title,
             "${Skins.summary}  ·  Auto-rotate ${on(AutoRotate.enabled(this) && canRotate)}") { open(Page.DISPLAY) })
         sheet.addEntry(entry("Controllers", savedSummary()) { open(Page.CONTROLLERS) })
+        if (BuildConfig.CAR_AUDIO && android.os.Build.VERSION.SDK_INT >= 35)
+            sheet.addEntry(entry(Page.CAR.title, "Sound · ${carSound.label}") { open(Page.CAR) })
         if (storage != null) sheet.addEntry(entry("Storage", "Space your games use  ·  Limit " +
             Storage.limit(this).let { if (it == 0L) "off" else Storage.limitSize(this, it) }) {
             sheet.dismiss()
@@ -496,6 +498,23 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             help()
         })
         sheet.addEntry(entry(Page.LICENSES.title, "BitCaster and what it’s built from") { open(Page.LICENSES) })
+    }
+
+    fun showCar() {
+        sheet.control(label("Where games play their sound in the car. A sound chosen in a game’s pause menu is kept for that game. Wireless Android Auto delays car speakers.", 14f, muted).apply {
+            setPadding(dp(10), dp(4), dp(10), dp(8))
+        })
+        for (sound in CarSound.entries) sheet.item(sound.label, null, mark = if (sound == carSound) "✓" else null) {
+            carSound = sound
+            open(Page.CAR)
+        }
+        val group = stack().apply {
+            setPadding(dp(16), dp(4), dp(12), dp(10))
+            background = round(panel, 14)
+        }
+        toggle(group, "Low latency audio", fastCarAudio) { fastCarAudio = it }
+        group.addView(label("Turn off if sound crackles. Applies to the next game you start.", 14f, muted))
+        sheet.addEntry(group)
     }
 
     fun showControllers() {
@@ -713,6 +732,7 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             Page.LICENSES -> showLicenses()
             Page.LICENSE -> showLicense()
             Page.CONTROLLERS -> showControllers()
+            Page.CAR -> showCar()
             Page.FORGET -> showForget()
         }
         if (next != Page.MENU && next != Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }

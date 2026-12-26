@@ -14,6 +14,7 @@ import android.os.*
 import android.text.format.DateUtils
 import android.view.*
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,7 +33,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     private lateinit var files: GameFiles
     private lateinit var core: Session
     private var pad: GamepadView? = null
-    private val car by lazy { intent.getBooleanExtra(EXTRA_CAR, false) }
+    internal val car by lazy { intent.getBooleanExtra(EXTRA_CAR, false) }
     private val feedback by lazy { Feedback(this) }
     private var impacts: Job? = null
     private val activePlay by lazy { ActiveSensor(this) }
@@ -49,6 +50,13 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     } ?: if (car) TvPicture.FULL else TvPicture.ORIGINAL
     private val pictureKey get() = if (car) "picture.car.$console" else "picture.$console"
     private var carFrame: FrameLayout? = null
+    /**
+     * A gamepad's left stick also presses the d-pad. Many PlayStation games came before the stick and ignore it,
+     * and the core can't say which. Saved for each game.
+     */
+    private var stickMoves: Boolean
+        get() = getSharedPreferences("sticks", MODE_PRIVATE).getBoolean(saveKey(files.game), console == Console.PLAYSTATION)
+        set(value) { getSharedPreferences("sticks", MODE_PRIVATE).edit().putBoolean(saveKey(files.game), value).apply() }
     private val smooth get() = tvPrefs.getBoolean("smooth.$console", false)
     private val pspScale get() = tvPrefs.getInt("pspScale", 1).coerceIn(1, 4)
     private val tvHeight get() = if (tvPrefs.getBoolean("performance", false)) 720 else 1080
@@ -105,7 +113,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         } else {
             val bitmap = qr
             if (bitmap == null) dialog.control(label("Preparing QR code…", 15f))
-            else dialog.control(android.widget.ImageView(this).apply {
+            else dialog.control(android.widget.ImageView(host).apply {
                 adjustViewBounds = true
                 maxHeight = dp(248)
                 contentDescription = "One-time invitation for P${p + 1}"
@@ -447,7 +455,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 if (car && BuildConfig.CAR_AUDIO && fastCarAudio) {
                     variables = variables + Variable("bitcaster_car_audio", "low_latency")
                 }
-                if (car && BuildConfig.CAR_AUDIO) variables = variables + carOutput()
+                if (car && BuildConfig.CAR_AUDIO) variables = variables + carOutput(carSound(game))
                 rumbleEventsEnabled = feedback.available
                 // Give the audio buffer more headroom during casting.
                 preferLowLatencyAudio = tv == null
@@ -514,6 +522,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             if (car) carFrame = FrameLayout(this@GameActivity).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)
                 addView(view, FrameLayout.LayoutParams(-1, -1))
+                addView((this@GameActivity as android.content.Context).label("Paused", 40f, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    setBackgroundColor(0xa8050410.toInt())
+                    visibility = View.GONE
+                    carPaused = this
+                }, FrameLayout.LayoutParams(-1, -1))
                 addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitCar() }
             }
             setContentView(pad ?: carFrame ?: view)
@@ -537,14 +551,124 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         }
     }
 
+    /** The controls, under a note for when a controller opened the menu on the dashboard. */
+    internal fun phoneScreen(phone: MainActivity): View = FrameLayout(phone).apply {
+        addView(phonePad(phone), FrameLayout.LayoutParams(-1, -1))
+        addView(LinearLayout(phone).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xd8050410.toInt())
+            isClickable = true
+            fun row(view: View) = addView(view, LinearLayout.LayoutParams(-2, -2))
+            row(phone.label("Paused", 24f, bold = true))
+            row(phone.label("The menu is on the dashboard", 16f, muted).apply { setPadding(0, phone.dp(6), 0, phone.dp(20)) })
+            row(phone.label("Open menu here", 16f, panel, true).apply {
+                minHeight = phone.dp(48)
+                setPadding(phone.dp(24), 0, phone.dp(24), 0)
+                background = phone.round(mint, 14)
+                tap { menuHere() }
+            })
+            visibility = if (controllerMenu) View.VISIBLE else View.GONE
+            phoneNote = this
+        }, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private var phoneNote: View? = null
+    private var menuKeys = menuKeys(sony = false, learned = null)
+    private val menuCombo = MenuCombo()
+    /** A controller opened the menu. It goes on the dashboard, because the phone may be in a pocket. */
+    internal var controllerMenu = false
+        private set(value) {
+            field = value
+            phoneNote?.visibility = if (value) View.VISIBLE else View.GONE
+        }
+
+    /** The phone gets a paired controller's keys even while the menu is on the dashboard. */
+    internal fun menuKey(event: KeyEvent) = sheet?.gamepad(event) == true
+
+    internal fun menuMove(event: MotionEvent) = sheet?.gamepad(event) == true
+
+    internal fun menuHere() {
+        controllerMenu = false
+        showMenu()
+    }
+
+    private var phoneLost = false
+
+    /** Pauses when BitCaster closes on the phone, so the game doesn't play on without its controls. */
+    internal fun phoneGone() {
+        if (paused) return showMenu()
+        // Checked again when the current save or load is done.
+        phoneLost = busy
+        pauseFor {
+            core.backgroundSave()
+            menuHost = this
+            sheet = Sheet(this, "Open BitCaster on your phone", "Your game is paused and saved.").apply {
+                setOnCancelListener { resumeGame() }
+                option("Resume", mint) { resumeGame() }
+                option("Exit to games", danger) { if (friends) confirmEnd() else exit() }
+                show()
+            }
+        }
+    }
+
+    /** Menus open on the phone when it shows the controls, so nobody has to reach for the dashboard. */
+    private val host: ComponentActivity get() = if (car && !controllerMenu) CarControls.screen ?: this else this
+    // Views and messages are made for the screen that shows them. These replace the Context helpers here.
+    private fun toast(text: String) = host.toast(text)
+    private fun dp(n: Int) = host.dp(n)
+    private fun label(text: String, size: Float, color: Int = android.graphics.Color.WHITE, bold: Boolean = false) =
+        host.label(text, size, color, bold)
+
+    private val thisDevice get() = host.thisDevice
+    private val thisKind get() = host.thisKind
+
+    private var menuHost: ComponentActivity? = null
+    private var menuPage: ControllersPage? = null
+
+    /** Closes the menu without resuming. [showMenu] opens it again where the controls are now. */
+    private fun hideMenu() {
+        menuPage = if (multiplayer?.isShowing == true) page else null
+        val open = sheet
+        // Cleared first, so listeners can tell this from a person closing the menu.
+        multiplayer = null
+        sheet = null
+        configuring = false
+        open?.dismiss()
+    }
+
+    internal fun showMenu() {
+        if (!paused || busy || leaving || !resumed) return
+        if (sheet?.isShowing == true) {
+            if (menuHost === host) return
+            hideMenu()
+        }
+        val page = menuPage
+        menuPage = null
+        if (page == null) showPause() else {
+            showPlayers(direct = inviting, first = page)
+            showCarPaused()
+        }
+    }
+
+    private var carPaused: View? = null
+    private fun showCarPaused(show: Boolean = true) {
+        carPaused?.visibility = if (show && paused && host !== this) View.VISIBLE else View.GONE
+    }
+
     internal fun detachPhone() {
+        if (paused && menuHost !== this) hideMenu()
         clearPad()
         pad = null
         monitor = null
+        phoneNote = null
     }
 
     private fun rotate() {
-        if (car) return
+        if (car) {
+            CarControls.screen?.let { it.requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(it)) }
+            return
+        }
         requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this), style.diamond)
     }
 
@@ -557,7 +681,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             pad?.requestApplyInsets()
             pad?.requestLayout()
         }
-        sheet?.window?.setLayout(minOf(resources.displayMetrics.widthPixels, dp(520)), -2)
+        if (host === this) sheet?.window?.setLayout(minOf(resources.displayMetrics.widthPixels, dp(520)), -2)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -615,6 +739,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
 
     private fun syncPlayback() {
         if (!::core.isInitialized) return
+        if (!paused) controllerMenu = false
         if (playing && core.ready && feedback.available && feedback.options.rumble && feedback.options.impacts) {
             if (impacts == null) impacts = lifecycleScope.launch { watchImpacts(core.view, feedback) }
         } else {
@@ -622,6 +747,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             impacts = null
         }
         if (!playing) {
+            menuCombo.clear()
             feedback.stop()
             releaseInputs()
         }
@@ -632,6 +758,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             pad?.active(movement, activePlay.options)
         }) toast("Active Play unavailable. Use the touch controls.")
         monitor?.running = playing
+        showCarPaused()
         core.running(playing)
         carFrames?.running = playing
         if (car) CarControls.game(this, resumed && !leaving && core.ready)
@@ -688,6 +815,8 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     busy = false
                     syncPlayback()
                     recheck()
+                    if (phoneLost && CarControls.screen == null) phoneGone()
+                    phoneLost = false
                 }
             }
         }
@@ -745,42 +874,56 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun showPicture(title: String, back: () -> Unit) {
-        sheet = Sheet(this, title, "Full screen stretches the picture. Zoom keeps proportions but can cut off scores and menus.").apply {
-            setOnCancelListener { back() }
+        val dialog = Sheet(host, title, "Full screen stretches the picture. Zoom keeps proportions but can cut off scores and menus.")
+        fun render() {
+            dialog.page(title)
             for (mode in TvPicture.entries) {
-                option(mode.label, if (mode == picture) mint else android.graphics.Color.WHITE) {
+                dialog.option(mode.label, if (mode == picture) mint else android.graphics.Color.WHITE, close = !car) {
                     tvPrefs.edit().putString(pictureKey, mode.name).apply()
                     tv?.resizeGame(tvHeight, mode)
                     fitCar()
-                    back()
+                    // On a dashboard the menu stays open, to compare them.
+                    if (car) render() else back()
                 }
             }
-        }.also { it.show() }
+            if (car) dialog.option("Back") { back() }
+        }
+        render()
+        dialog.setOnCancelListener { back() }
+        sheet = dialog
+        menuHost = host
+        dialog.show()
+        if (controllerMenu) dialog.selectFirst()
+        showCarPaused(false)
     }
 
     private fun showCarSound() {
-        sheet = Sheet(this, "Sound", "Wireless Android Auto delays car sound. The phone plays it right away. The voice channel is a test and may sound worse.").apply {
+        sheet = Sheet(host, "Sound", "Saved for this game. Wireless Android Auto delays car sound. The phone plays it right away. The voice channel is a test and may sound worse.").apply {
             setOnCancelListener { showPause() }
             for (sound in CarSound.entries) {
-                option(sound.label, if (sound == carSound) mint else android.graphics.Color.WHITE) {
-                    carSound = sound
-                    action { if (!core.output(carOutput())) toast("Restart the game to change the sound.") }
+                option(sound.label, if (sound == carSound(files.game)) mint else android.graphics.Color.WHITE) {
+                    setCarSound(files.game, sound)
+                    action { if (!core.output(carOutput(sound))) toast("Restart the game to change the sound.") }
                 }
             }
-        }.also { it.show() }
+            option("Back") { showPause() }
+        }.also {
+            it.show()
+            if (controllerMenu) it.selectFirst()
+        }
     }
 
     private var sheetHasTv = false
     private fun showTvRendering() {
         val activity = this
-        sheet = Sheet(this, "TV rendering", "Picture and graphics are saved for ${console.label}. Lower the output limit for all games if the TV stutters.").apply {
+        sheet = Sheet(host, "TV rendering", "Picture and graphics are saved for ${console.label}. Lower the output limit for all games if the TV stutters.").apply {
             setOnCancelListener { showPause() }
             option("Picture · ${picture.label}") {
                 showPicture("TV picture") { showTvRendering() }
             }
             if (console == Console.PSP) {
                 option("PSP resolution · ${pspScale}×") {
-                    sheet = Sheet(activity, "PSP resolution", "Higher settings use more power and may slow play. While casting, changing this saves and reloads the game.").apply {
+                    sheet = Sheet(host, "PSP resolution", "Higher settings use more power and may slow play. While casting, changing this saves and reloads the game.").apply {
                         setOnCancelListener { showTvRendering() }
                         for (scale in 1..4) {
                             option("${scale}× · ${pspResolution(scale)}", if (scale == pspScale) mint else android.graphics.Color.WHITE) {
@@ -826,7 +969,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun confirmEnd() {
-        sheet = Sheet(this, "Stop playing together?", "Other phones disconnect. To keep everyone here, change game instead.").apply {
+        sheet = Sheet(host, "Stop playing together?", "Other phones disconnect. To keep everyone here, change game instead.").apply {
             setOnCancelListener { showPause() }
             option("Change game", mint) { showGames() }
             option("Exit to games", danger) { exit() }
@@ -848,11 +991,29 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 toast("Add another multiplayer game first.")
                 return@launch showPause()
             }
-            sheet = Sheet(this@GameActivity, "Change game", "Everyone stays connected.").apply {
+            sheet = Sheet(host, "Change game", "Everyone stays connected.").apply {
                 setOnCancelListener { showPause() }
                 for (game in games) item(game.name, game.details + if (game.saved) " · Continue" else "", close = true) { change(game) }
                 option("Back") { showPause() }
                 show()
+            }
+        }
+    }
+
+    private fun showCarGames() {
+        lifecycleScope.launch {
+            val games = withContext(Games.io) { Games.library(this@GameActivity) }.filter { it.files.game != files.game }
+            // The phone may have opened its own menu while the list loaded.
+            if (!paused || busy || leaving || !resumed || sheet?.isShowing == true) return@launch
+            if (games.isEmpty()) {
+                toast("Add another game on your phone first.")
+                return@launch showPause()
+            }
+            menuHost = this@GameActivity
+            sheet = carGames(this@GameActivity, "Change game", games, menuKeys) { change(it) }.apply {
+                setOnCancelListener { showPause() }
+                show()
+                selectFirst()
             }
         }
     }
@@ -880,10 +1041,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         val last = files.quick.lastModified()
         val time = if (last == 0L) "No manual save yet" else "Last save · " +
             DateUtils.formatDateTime(this, last, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
-        sheet = Sheet(this, "Paused", time).apply {
+        menuHost = host
+        showCarPaused()
+        sheet = Sheet(host, "Paused", if (controllerMenu) "$time\n${menuKeys.chooseName} Select  ·  ${menuKeys.backName} Back" else time).apply {
             setOnCancelListener { resumeGame() }
             option("Resume", mint) { resumeGame() }
-            option("Controllers") { showPlayers() }
+            if (!controllerMenu) option("Controllers") { showPlayers() }
             option("Save") { action { toast(if (core.save(files.quick)) "Saved" else "Couldn’t save.") } }
             option("Load", enabled = last != 0L) {
                 action { toast(if (core.restore(files.quick)) "Loaded" else "Couldn’t load that save.") }
@@ -896,7 +1059,12 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                 } else switchDisplay()
             }
             if (car) option("Picture · ${picture.label}") { showPicture("Dashboard picture") { showPause() } }
-            if (car && BuildConfig.CAR_AUDIO) option("Sound · ${carSound.label}") { showCarSound() }
+            if (car && BuildConfig.CAR_AUDIO) option("Sound · ${carSound(files.game).label}") { showCarSound() }
+            if (style.analog && players.ports.any { players.pad(it) != null })
+                option("Left stick · ${if (stickMoves) "Stick and d-pad" else "Stick only"}") {
+                    stickMoves = !stickMoves
+                    showPause()
+                }
             if (!car) option("TV rendering · ${tvHeight}p") { showTvRendering() }
             if (connected != null) option("Stop casting") {
                 action {
@@ -905,24 +1073,33 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     } else toast("Couldn’t save. Try again.")
                 }
             }
-            option("Settings") {
+            if (!controllerMenu) option("Settings") {
                 configuring = true
-                sheet = settings(tilt, feedback, activePlay, restyle = { pad?.reskin() }) {
+                var opened: Sheet? = null
+                opened = host.settings(tilt, feedback, activePlay, restyle = { pad?.reskin() }) {
+                    // Already gone when the menu moved to another screen.
+                    if (sheet !== opened) return@settings
                     configuring = false
                     rotate()
+                    if (car && BuildConfig.CAR_AUDIO) lifecycleScope.launch { core.output(carOutput(carSound(files.game))) }
                     showPause()
-                }.also { it.show() }
+                }
+                sheet = opened
+                opened.show()
             }
-            option("Restart game") { confirmRestart() }
+            if (!controllerMenu) option("Restart game") { confirmRestart() }
             if (friends) option("Change game") { showGames() }
+            // The phone's own library is right there otherwise.
+            else if (car && host === this@GameActivity) option("Change game") { showCarGames() }
             option("Exit to games", danger) { if (friends) confirmEnd() else exit() }
             show()
+            if (controllerMenu) selectFirst()
         }
     }
 
     private fun confirmExit() {
         paused = true
-        sheet = Sheet(this, "Exit without saving?").apply {
+        sheet = Sheet(host, "Exit without saving?").apply {
             setOnCancelListener { showPause() }
             option("Keep playing", mint) { resumeGame() }
             option("Exit without saving", danger) { leaving = true; finish() }
@@ -931,7 +1108,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     }
 
     private fun confirmRestart() {
-        sheet = Sheet(this, "Restart game?", "You’ll lose unsaved progress.").apply {
+        sheet = Sheet(host, "Restart game?", "You’ll lose unsaved progress.").apply {
             setOnCancelListener { showPause() }
             option("Cancel", mint) { showPause() }
             option("Restart", danger) { action { if (!core.reset()) toast("Couldn’t restart.") } }
@@ -982,8 +1159,9 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
     private val seatCount get() = if (fourScore) 4 else minOf(players.ports.last + 1, 2)
 
     private fun showPlayers(direct: Boolean = false, first: ControllersPage = ControllersPage.All) {
-        val dialog = Sheet(this, "Controllers")
+        val dialog = Sheet(host, "Controllers")
         sheet = dialog
+        menuHost = host
         multiplayer = dialog
         page = first
         dialog.setOnDismissListener {
@@ -1049,23 +1227,23 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         val me = if (p == 0) listOf(thisKind.icon) else emptyList()
         val waitingKind = name?.let { n -> kinds?.get(n) ?: saved.all().find { it.name == n }?.kind } ?: Kind.GAMEPAD
         return when {
-            pad != null -> seatCard(p, me + kind(pad, kinds).icon, pad.name, when {
+            pad != null -> host.seatCard(p, me + kind(pad, kinds).icon, pad.name, when {
                 p == 0 -> "Touchscreen works too"
                 p == 1 && sharing != null -> "Sharing game picture"
                 else -> "Connected"
             }, open = false, dim = false) { open(dialog, ControllersPage.Seat(p)) }
-            wifiSeats[p]?.connected == true -> seatCard(p, listOf(R.drawable.seat_phone), "Wi-Fi P${p + 1}", "Reconnecting…",
+            wifiSeats[p]?.connected == true -> host.seatCard(p, listOf(R.drawable.seat_phone), "Wi-Fi P${p + 1}", "Reconnecting…",
                 open = true, dim = true) { open(dialog, ControllersPage.Seat(p)) }
-            name != null -> seatCard(p, me + if (waitingKind == Kind.GAMEPAD) R.drawable.seat_gamepad_off else waitingKind.icon,
+            name != null -> host.seatCard(p, me + if (waitingKind == Kind.GAMEPAD) R.drawable.seat_gamepad_off else waitingKind.icon,
                 name, if (waitingKind == Kind.GAMEPAD) "Turn it on to connect" else "Tap Reconnect on that device",
                 open = true, dim = true) { open(dialog, ControllersPage.Seat(p)) }
-            expected == p -> seatCard(p, listOf(R.drawable.seat_bluetooth), "Waiting…",
+            expected == p -> host.seatCard(p, listOf(R.drawable.seat_bluetooth), "Waiting…",
                 if (p == 0) "Pair or turn on a controller" else "Pair a controller or connect a phone",
                 open = true, dim = false) { open(dialog, ControllersPage.Choose(p)) }
-            p == 0 -> seatCard(p, me, thisDevice, "Touchscreen", open = false, dim = false) {
+            p == 0 -> host.seatCard(p, me, thisDevice, "Touchscreen", open = false, dim = false) {
                 open(dialog, ControllersPage.Choose(p))
             }
-            else -> seatCard(p, listOf(R.drawable.seat_add), "Add player", "Tap to connect", open = true, dim = false) {
+            else -> host.seatCard(p, listOf(R.drawable.seat_add), "Add player", "Tap to connect", open = true, dim = false) {
                 open(dialog, ControllersPage.Choose(p))
             }
         }
@@ -1081,7 +1259,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         when (current) {
             ControllersPage.All -> {
                 page(if (seatCount == 1) "Your controller" else "Who’s playing?")
-                control(seatGrid((0 until seatCount).map { card(dialog, it, kinds) }))
+                control(host.seatGrid((0 until seatCount).map { card(dialog, it, kinds) }))
                 if (wifiVideo != null) option("Stop Linked Play", close = false) {
                     wifiVideo?.wantsVideo = false
                     stopVideo()
@@ -1347,8 +1525,21 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
 
     private fun isMenuKey(code: Int) = code == KeyEvent.KEYCODE_BUTTON_MODE || code == KeyEvent.KEYCODE_BACK
 
+    private fun controllerPause(event: KeyEvent) {
+        if (!car) return onMenu()
+        pauseFor {
+            menuKeys = menuKeys(event.device)
+            controllerMenu = true
+            showPause()
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (isMenuKey(keyCode)) return true
+        if (playing && event.repeatCount == 0 && menuCombo.down(event.deviceId, keyCode)) {
+            controllerPause(event)
+            return true
+        }
         val port = controllerPort(event.deviceId)
         val code = gamepadKey(keyCode)
         if (port < 0 || code == null) return super.onKeyDown(keyCode, event)
@@ -1360,9 +1551,14 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (isMenuKey(keyCode)) {
-            if (!event.isCanceled) onMenu()
+            if (event.isCanceled) return true
+            // A back swipe on the phone isn't from a controller.
+            if (car && (keyCode == KeyEvent.KEYCODE_BUTTON_MODE || event.isFromSource(InputDevice.SOURCE_GAMEPAD)))
+                controllerPause(event)
+            else onMenu()
             return true
         }
+        menuCombo.up(event.deviceId, keyCode)
         val port = controllerPort(event.deviceId)
         val code = gamepadKey(keyCode)
         if (port < 0 || code == null) return super.onKeyUp(keyCode, event)
@@ -1392,9 +1588,10 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
                     analog(MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, true)
                 else analog(MotionEvent.AXIS_RX, MotionEvent.AXIS_RY, true)
             }
-            val x = if (sticks) event.getAxisValue(MotionEvent.AXIS_HAT_X).toInt()
+            val stickOnly = sticks && !stickMoves
+            val x = if (stickOnly) event.getAxisValue(MotionEvent.AXIS_HAT_X).toInt()
                 else event.direction(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_X)
-            val y = if (sticks) event.getAxisValue(MotionEvent.AXIS_HAT_Y).toInt()
+            val y = if (stickOnly) event.getAxisValue(MotionEvent.AXIS_HAT_Y).toInt()
                 else event.direction(MotionEvent.AXIS_HAT_Y, MotionEvent.AXIS_Y)
             if (players.move(port, x, y) && (x != 0 || y != 0) && port == 0) monitor?.input()
         }

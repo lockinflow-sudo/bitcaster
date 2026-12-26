@@ -1,5 +1,6 @@
 package dev.projectx.arcade
 
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.Intent
@@ -641,6 +642,14 @@ class MainActivity : ComponentActivity() {
         scanFolder()
     }
 
+    // Before a game, a controller paired with the phone uses the dashboard's list of games.
+    @SuppressLint("RestrictedApi") // A public Activity method. AndroidX only restricts its own override.
+    override fun dispatchKeyEvent(event: KeyEvent) =
+        CarScreenActivity.active?.gamepad(event) == true || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent) =
+        CarScreenActivity.active?.gamepad(event) == true || super.dispatchGenericMotionEvent(event)
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Sheets, the keyboard and other apps can leave the bars showing.
@@ -876,6 +885,7 @@ private const val HELP_CONTROLLERS =
         "2.  In a game, tap ••• then Controllers.\n" +
         "3.  Tap a player, then Pair a new controller.\n" +
         "4.  Choose your gamepad. Not in the list? Tap Show all Bluetooth devices.\n\n" +
+        "Press Select and Start together to pause. They may be marked − and +.\n\n" +
         "Next time, just turn the gamepad on and it joins the game. " +
         "Gamepads you've used before also appear when you tap a player.\n\n" +
         "To take a gamepad out, tap its player, then Remove from game. " +

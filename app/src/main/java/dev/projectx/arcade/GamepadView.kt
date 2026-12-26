@@ -204,18 +204,7 @@ internal class GamepadView(
             bezel(l, player, casting, remote, assigned, guests)
             monitor?.paintPanel(this, l.screen)
             for (side in 0..1) {
-                val sign = if (side == 0) 1 else -1
-                val key = if (side == 0) l.pad else l.b
-                val lever = if (side == 0) l.select else l.start
-                // From the control, down and across to the lever that sits under it.
-                val bend = lever.y - 12
-                val trace = Path().apply {
-                    moveTo(key.cx, key.cy)
-                    lineTo(key.cx, bend - 8)
-                    lineTo(key.cx + if (lever.cx < key.cx) -8 else 8, bend)
-                    lineTo(lever.cx - 30 * sign, bend)
-                    lineTo(lever.cx - 30 * sign, lever.cy)
-                }
+                val trace = l.lead(side)
                 path(trace, accent and 0x66ffffff, 1.6f)
                 traces[side].setPath(trace, false)
             }
