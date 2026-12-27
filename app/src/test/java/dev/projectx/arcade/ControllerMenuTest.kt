@@ -52,4 +52,20 @@ class ControllerMenuTest {
         assertEquals("Bottom button", menuKeys(sony = false, learned = null).chooseName)
         assertEquals("✕", menuKeys(sony = true, learned = null).chooseName)
     }
+
+    @Test fun tilesFillTheirRowsEvenly() {
+        assertEquals(listOf(2, 2, 2), tileRows(6, 2))
+        assertEquals(listOf(2, 2, 2, 1), tileRows(7, 2))
+        assertEquals(listOf(3, 3), tileRows(6, 4))
+        assertEquals(listOf(4), tileRows(4, 4))
+        assertEquals(listOf(3, 2), tileRows(5, 4))
+        assertEquals(emptyList<Int>(), tileRows(0, 2))
+    }
+
+    @Test fun downFromAWideButtonPicksTheLeftOfAPair() {
+        val menu = listOf(Box(0f, 0f, 301f, 48f), Box(0f, 53f, 148f, 48f), Box(152f, 53f, 148f, 48f))
+        assertEquals(1, nextButton(menu, 0, 0, 1))
+        assertEquals(2, nextButton(menu, 1, 1, 0))
+        assertEquals(0, nextButton(menu, 2, 0, -1))
+    }
 }

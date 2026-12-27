@@ -41,7 +41,7 @@ Releases from 0.3.1 include PSP. A build of your own needs these steps.
 
 ## Snes9x is non-commercial
 
-Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Help and about → Licenses**.
+Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Help → Licenses**.
 
 PPSSPP and Play! are built from many libraries. Their build scripts collect every notice with [notices.py](../scripts/notices.py). When you update either one, check that its list still matches what gets compiled in.
 

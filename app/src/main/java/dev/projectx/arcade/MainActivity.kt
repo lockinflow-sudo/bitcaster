@@ -889,7 +889,7 @@ private const val HELP_CONTROLLERS =
         "Next time, just turn the gamepad on and it joins the game. " +
         "Gamepads you've used before also appear when you tap a player.\n\n" +
         "To take a gamepad out, tap its player, then Remove from game. " +
-        "Remove old gamepads from the list in Settings → Controllers → Saved controllers."
+        "Remove old gamepads from the list in Settings → Controllers."
 
 private val HELP_PHONE =
     "Open Play with a friend on both phones. Choose Host a game on the phone with the game, or tap ⋮ → Host this game.\n\n" +

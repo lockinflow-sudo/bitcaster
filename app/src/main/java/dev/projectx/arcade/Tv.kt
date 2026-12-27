@@ -81,7 +81,8 @@ class TvScreen(context: Context, display: Display) : Presentation(context, displ
         setContentView(frame)
     }
 
-    private var limit = 1080
+    internal var limit = 1080
+        private set
 
     private var aspect = 1f
     private var picture = TvPicture.ORIGINAL

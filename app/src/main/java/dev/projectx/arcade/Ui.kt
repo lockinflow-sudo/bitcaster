@@ -25,6 +25,8 @@ import kotlin.math.roundToInt
 internal val mint = Player.P1.ink
 internal val muted get() = ti(0xffc3bbdf.toInt())
 internal val danger = 0xffffa19e.toInt()
+/** Behind a tile that is switched on. */
+private const val ON = 0x2662ffe0
 internal val panel get() = ti(0xff211b38.toInt())
 internal fun Context.dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
 internal fun Context.toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
@@ -65,6 +67,17 @@ internal fun View.safePadding() {
         view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
         insets
     }
+}
+
+/** A small button for [Sheet.tiles]. With [on] it is a switch, and [change] gets the new state. */
+internal class Tile(val name: String, val detail: String? = null, val enabled: Boolean = true, val close: Boolean = true,
+    val on: Boolean? = null, val change: (Boolean) -> Unit = {}, val action: () -> Unit = {})
+
+/** How many tiles go in each row. Rows are kept even, so four across never leaves one alone. */
+internal fun tileRows(count: Int, across: Int): List<Int> {
+    if (count == 0) return emptyList()
+    val rows = (count + across - 1) / across
+    return List(rows) { count / rows + if (it < count % rows) 1 else 0 }
 }
 
 /** A scrollable bottom sheet also fits short landscape windows and large system fonts. */
@@ -131,11 +144,12 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
 
     /** [close] false keeps the sheet open, for buttons that move between pages. */
     fun option(name: String, color: Int = Color.WHITE, enabled: Boolean = true, close: Boolean = true,
-        action: () -> Unit) {
+        centered: Boolean = false, action: () -> Unit) {
         val button = owner.label(name, 16f, if (color == mint) panel else color, true).apply {
             minHeight = owner.dp(48)
             setPadding(owner.dp(16), owner.dp(8), owner.dp(16), owner.dp(8))
             background = owner.round(if (color == mint) mint else panel, 14)
+            if (centered) gravity = Gravity.CENTER
             if (enabled) tap { if (close) dismiss(); action() } else alpha = .45f
         }
         column.addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
@@ -163,6 +177,117 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
             tap { if (close) dismiss(); action() }
         }
         column.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
+    }
+
+    /** A short, wide window, such as a dashboard or a phone on its side. */
+    private val wide = owner.resources.configuration.run {
+        screenWidthDp >= 480 && screenHeightDp < 480 && fontScale <= 1.15f
+    }
+
+    /** Buttons side by side, two across, or four in a short, wide window. */
+    fun tiles(tiles: List<Tile>) {
+        var next = 0
+        for (size in tileRows(tiles.size, if (wide) 4 else 2)) {
+            val row = LinearLayout(owner).apply { isBaselineAligned = false }
+            repeat(size) { at ->
+                row.addView(tile(tiles[next++]), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply {
+                    if (at > 0) leftMargin = owner.dp(5)
+                })
+            }
+            column.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
+        }
+    }
+
+    private fun tile(tile: Tile) = LinearLayout(owner).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        val plain = tile.detail == null && tile.on == null
+        minimumHeight = owner.dp(if (plain) 48 else 60)
+        setPadding(owner.dp(if (plain) 6 else 14), owner.dp(8), owner.dp(if (plain) 6 else 10), owner.dp(8))
+        background = owner.round(panel, 14)
+        addView(owner.label(tile.name, 16f, Color.WHITE, true).apply {
+            maxLines = 2
+            if (plain) gravity = Gravity.CENTER
+        }, MATCH_PARENT, WRAP_CONTENT)
+        val detail = owner.label(tile.detail.orEmpty(), 13f, muted).apply { maxLines = 1 }
+        if (!plain) addView(detail)
+        contentDescription = listOfNotNull(tile.name, tile.detail).joinToString(". ")
+        if (tile.on != null) {
+            var on: Boolean = tile.on
+            fun show() {
+                detail.text = if (on) "On" else "Off"
+                detail.setTextColor(if (on) mint else muted)
+                background = owner.round(if (on) ON else panel, 14, if (on) mint else 0)
+                ViewCompat.setStateDescription(this, detail.text)
+            }
+            show()
+            tap { on = !on; tile.change(on); show() }
+        } else if (tile.enabled) tap { if (tile.close) dismiss(); tile.action() }
+        else alpha = .45f
+    }
+
+    private fun setting(title: String, detail: String?, across: Boolean, control: View) {
+        val row = LinearLayout(owner).apply {
+            orientation = if (across) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(owner.dp(14), owner.dp(6), owner.dp(8), owner.dp(6))
+            background = owner.round(panel, 14)
+            addView(LinearLayout(owner).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(owner.label(title, 16f, Color.WHITE, true))
+                if (detail != null) addView(owner.label(detail, 13f, muted))
+            }, if (across) LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+                else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = owner.dp(6) })
+            addView(control, if (across && control !is Switch) LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.6f)
+                else LinearLayout.LayoutParams(if (across) WRAP_CONTENT else MATCH_PARENT, WRAP_CONTENT))
+        }
+        if (control is Switch) {
+            row.minimumHeight = owner.dp(52)
+            row.contentDescription = listOfNotNull(title, detail).joinToString(". ")
+            fun show() = ViewCompat.setStateDescription(row, if (control.isChecked) "On" else "Off")
+            show()
+            row.tap { control.toggle(); show() }
+        }
+        column.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
+    }
+
+    /** An on or off setting. The whole line is the switch, so a controller can use it too. */
+    fun switch(title: String, detail: String?, on: Boolean, change: (Boolean) -> Unit) =
+        setting(title, detail, true, Switch(owner).apply {
+            isChecked = on
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnCheckedChangeListener { _, now -> change(now) }
+        })
+
+    /** A setting with a few choices side by side. The sheet stays open, to compare them. */
+    fun <T> choice(title: String, detail: String?, choices: List<Pair<T, String>>, current: T, pick: (T) -> Unit) {
+        var chosen = current
+        val row = LinearLayout(owner).apply {
+            isBaselineAligned = false
+            background = owner.round(ti(0xff120f21.toInt()), 12)
+        }
+        val buttons = choices.map { (_, name) ->
+            owner.label(name, 14f, muted, true).apply {
+                gravity = Gravity.CENTER
+                minHeight = owner.dp(48)
+                maxLines = 2
+                setPadding(owner.dp(4), owner.dp(4), owner.dp(4), owner.dp(4))
+                contentDescription = "$title. $name"
+            }.also { row.addView(it, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)) }
+        }
+        fun show() = buttons.forEachIndexed { i, button ->
+            val on = choices[i].first == chosen
+            button.isSelected = on
+            button.setTextColor(if (on) panel else muted)
+            button.background = if (on) owner.round(mint, 12) else null
+        }
+        show()
+        buttons.forEachIndexed { i, button ->
+            button.tap { if (choices[i].first != chosen) { chosen = choices[i].first; show(); pick(chosen) } }
+        }
+        setting(title, detail, wide, row)
     }
 
     private var selected = -1
@@ -280,7 +405,10 @@ internal fun nextButton(buttons: List<Box>, from: Int, dx: Int, dy: Int): Int {
     }.minByOrNull {
         val b = buttons[it]
         // Rows first, then the closest within a row.
-        if (dx != 0) kotlin.math.abs(b.cx - at.cx) else kotlin.math.abs(b.cy - at.cy) * 100 + kotlin.math.abs(b.cx - at.cx)
+        if (dx != 0) kotlin.math.abs(b.cx - at.cx)
+        else kotlin.math.abs(b.cy - at.cy) * 100 + kotlin.math.abs(b.cx - at.cx) -
+            // A wide button sits over the middle of a pair. The left one wins, whichever way the pixels round.
+            if (b.cx < at.cx) 4 else 0
     } ?: from
 }
 

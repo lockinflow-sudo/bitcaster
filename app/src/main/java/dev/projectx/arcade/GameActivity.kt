@@ -757,6 +757,7 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         if (playing && core.ready && activePlay.options.enabled && !activePlay.start { movement ->
             pad?.active(movement, activePlay.options)
         }) toast("Active Play unavailable. Use the touch controls.")
+        if (playing) tv?.run { if (limit != tvHeight) resizeGame(tvHeight) }
         monitor?.running = playing
         showCarPaused()
         core.running(playing)
@@ -873,86 +874,57 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
             picture.fit(core.view, frame.width.toFloat() / frame.height, console.aspect)
     }
 
-    private fun showPicture(title: String, back: () -> Unit) {
-        val dialog = Sheet(host, title, "Full screen stretches the picture. Zoom keeps proportions but can cut off scores and menus.")
-        fun render() {
-            dialog.page(title)
-            for (mode in TvPicture.entries) {
-                dialog.option(mode.label, if (mode == picture) mint else android.graphics.Color.WHITE, close = !car) {
-                    tvPrefs.edit().putString(pictureKey, mode.name).apply()
-                    tv?.resizeGame(tvHeight, mode)
-                    fitCar()
-                    // On a dashboard the menu stays open, to compare them.
-                    if (car) render() else back()
-                }
-            }
-            if (car) dialog.option("Back") { back() }
-        }
-        render()
-        dialog.setOnCancelListener { back() }
-        sheet = dialog
-        menuHost = host
-        dialog.show()
-        if (controllerMenu) dialog.selectFirst()
-        showCarPaused(false)
-    }
-
-    private fun showCarSound() {
-        sheet = Sheet(host, "Sound", "Saved for this game. Wireless Android Auto delays car sound. The phone plays it right away. The voice channel is a test and may sound worse.").apply {
-            setOnCancelListener { showPause() }
-            for (sound in CarSound.entries) {
-                option(sound.label, if (sound == carSound(files.game)) mint else android.graphics.Color.WHITE) {
-                    setCarSound(files.game, sound)
-                    action { if (!core.output(carOutput(sound))) toast("Restart the game to change the sound.") }
-                }
-            }
-            option("Back") { showPause() }
-        }.also {
-            it.show()
-            if (controllerMenu) it.selectFirst()
-        }
-    }
-
     private var sheetHasTv = false
-    private fun showTvRendering() {
-        val activity = this
-        sheet = Sheet(host, "TV rendering", "Picture and graphics are saved for ${console.label}. Lower the output limit for all games if the TV stutters.").apply {
+
+    private val padStick get() = style.analog && players.ports.any { players.pad(it) != null }
+
+    /** Everything about how this game looks, sounds and plays. Changes apply at once and the menu stays open. */
+    private fun showOptions() {
+        val connected = if (car) null else Tv.find(this)
+        val onTv = tv != null || connected != null
+        sheet = Sheet(host, "Game options").apply {
             setOnCancelListener { showPause() }
-            option("Picture · ${picture.label}") {
-                showPicture("TV picture") { showTvRendering() }
+            if (car || onTv) choice(if (car) "Picture" else "TV picture", "Zoom can cut off the edges",
+                TvPicture.entries.map { it to it.label }, picture) {
+                tvPrefs.edit().putString(pictureKey, it.name).apply()
+                tv?.run { resizeGame(limit, it) }
+                fitCar()
             }
-            if (console == Console.PSP) {
-                option("PSP resolution · ${pspScale}×") {
-                    sheet = Sheet(host, "PSP resolution", "Higher settings use more power and may slow play. While casting, changing this saves and reloads the game.").apply {
-                        setOnCancelListener { showTvRendering() }
-                        for (scale in 1..4) {
-                            option("${scale}× · ${pspResolution(scale)}", if (scale == pspScale) mint else android.graphics.Color.WHITE) {
-                                if (scale == pspScale) showTvRendering()
-                                else if (tv == null) {
-                                    tvPrefs.edit().putInt("pspScale", scale).apply()
-                                    showTvRendering()
-                                } else switchDisplay(scale)
-                            }
-                        }
-                    }.also { it.show() }
-                }
-            } else if (!console.hardware) {
-                option("Smoothing · ${if (smooth) "On" else "Off"}") {
-                    val enable = !smooth
-                    tvPrefs.edit().putBoolean("smooth.$console", enable).apply()
-                    if (tv != null) core.setSmoothing(enable)
-                    showTvRendering()
-                }
+            if (car && BuildConfig.CAR_AUDIO) choice("Sound", "Wireless delays the car’s sound",
+                listOf(CarSound.CAR to "Car", CarSound.PROMPT to "Car voice (test)", CarSound.PHONE to "Phone"),
+                carSound(files.game)) {
+                setCarSound(files.game, it)
+                lifecycleScope.launch { if (!core.output(carOutput(it))) toast("Restart the game to change the sound.") }
             }
-            fun select(height: Int) {
-                tvPrefs.edit().putBoolean("performance", height == 720).apply()
-                tv?.resizeGame(height)
-                showPause()
+            if (onTv) choice("TV quality", "720p can stop stutter", listOf(1080 to "1080p", 720 to "720p"), tvHeight) {
+                // Takes effect on Resume. A paused game can't redraw at the new size.
+                tvPrefs.edit().putBoolean("performance", it == 720).apply()
             }
-            option("1080p · Balanced") { select(1080) }
-            option("720p · Performance") { select(720) }
-            option("Back") { showPause() }
-        }.also { it.show() }
+            if (onTv && console == Console.PSP) choice("PSP resolution",
+                if (tv == null) "Higher may slow play" else "Higher may slow play. Changing it reloads the game.",
+                (1..4).map { it to "${it}×" }, pspScale) {
+                if (tv == null) tvPrefs.edit().putInt("pspScale", it).apply() else switchDisplay(it)
+            } else if (onTv && !console.hardware) switch("Smoothing", "Softens pixel edges on the TV", smooth) {
+                tvPrefs.edit().putBoolean("smooth.$console", it).apply()
+                if (tv != null) core.setSmoothing(it)
+            }
+            if (padStick) switch("Left stick as d-pad", "Turn off if a game already uses the stick", stickMoves) { stickMoves = it }
+            tiles(buildList {
+                if (!controllerMenu) add(Tile("Restart game") { confirmRestart() })
+                if (connected != null) add(Tile("Stop casting") {
+                    action {
+                        if (core.save(files.auto, allowFallback = !core.hardware)) {
+                            Tv.stop(this@GameActivity, connected)
+                        } else toast("Couldn’t save. Try again.")
+                    }
+                })
+            })
+            option("Back", centered = true) { showPause() }
+            show()
+            if (controllerMenu) selectFirst()
+        }
+        menuHost = host
+        showCarPaused(false)
     }
 
     /** Another player is here, or on their way back. */
@@ -1045,56 +1017,47 @@ class GameActivity : ComponentActivity(), GamepadView.Listener {
         showCarPaused()
         sheet = Sheet(host, "Paused", if (controllerMenu) "$time\n${menuKeys.chooseName} Select  ·  ${menuKeys.backName} Back" else time).apply {
             setOnCancelListener { resumeGame() }
-            option("Resume", mint) { resumeGame() }
-            if (!controllerMenu) option("Controllers") { showPlayers() }
-            option("Save") { action { toast(if (core.save(files.quick)) "Saved" else "Couldn’t save.") } }
-            option("Load", enabled = last != 0L) {
-                action { toast(if (core.restore(files.quick)) "Loaded" else "Couldn’t load that save.") }
-            }
-            if (!car) option(if (tv == null) "Play on TV" else "Play on phone") {
-                phoneChosen = tv != null
-                if (tv == null && connected == null) {
-                    Tv.openCastSettings(this@GameActivity)
-                    resumeGame()
-                } else switchDisplay()
-            }
-            if (car) option("Picture · ${picture.label}") { showPicture("Dashboard picture") { showPause() } }
-            if (car && BuildConfig.CAR_AUDIO) option("Sound · ${carSound(files.game).label}") { showCarSound() }
-            if (style.analog && players.ports.any { players.pad(it) != null })
-                option("Left stick · ${if (stickMoves) "Stick and d-pad" else "Stick only"}") {
-                    stickMoves = !stickMoves
-                    showPause()
-                }
-            if (!car) option("TV rendering · ${tvHeight}p") { showTvRendering() }
-            if (connected != null) option("Stop casting") {
-                action {
-                    if (core.save(files.auto, allowFallback = !core.hardware)) {
-                        Tv.stop(this@GameActivity, connected)
-                    } else toast("Couldn’t save. Try again.")
-                }
-            }
-            if (!controllerMenu) option("Settings") {
-                configuring = true
-                var opened: Sheet? = null
-                opened = host.settings(tilt, feedback, activePlay, restyle = { pad?.reskin() }) {
-                    // Already gone when the menu moved to another screen.
-                    if (sheet !== opened) return@settings
-                    configuring = false
-                    rotate()
-                    if (car && BuildConfig.CAR_AUDIO) lifecycleScope.launch { core.output(carOutput(carSound(files.game))) }
-                    showPause()
-                }
-                sheet = opened
-                opened.show()
-            }
-            if (!controllerMenu) option("Restart game") { confirmRestart() }
-            if (friends) option("Change game") { showGames() }
-            // The phone's own library is right there otherwise.
-            else if (car && host === this@GameActivity) option("Change game") { showCarGames() }
-            option("Exit to games", danger) { if (friends) confirmEnd() else exit() }
+            option("Resume", mint, centered = true) { resumeGame() }
+            tiles(buildList {
+                add(Tile("Save") { action { toast(if (core.save(files.quick)) "Saved" else "Couldn’t save.") } })
+                add(Tile("Load", enabled = last != 0L) {
+                    action { toast(if (core.restore(files.quick)) "Loaded" else "Couldn’t load that save.") }
+                })
+                if (friends) add(Tile("Change game") { showGames() })
+                // The phone's own library is right there otherwise.
+                else if (car && host === this@GameActivity) add(Tile("Change game") { showCarGames() })
+                if (!controllerMenu) add(Tile("Controllers") { showPlayers() })
+                if (!car) add(Tile(if (tv == null) "Play on TV" else "Play on phone") {
+                    phoneChosen = tv != null
+                    if (tv == null && connected == null) {
+                        Tv.openCastSettings(this@GameActivity)
+                        resumeGame()
+                    } else switchDisplay()
+                })
+                // Without a TV, car or stick there is nothing else to set.
+                if (car || tv != null || connected != null || padStick) add(Tile("Game options") { showOptions() })
+                else add(Tile("Restart game") { confirmRestart() })
+                if (!controllerMenu) add(Tile("Settings") { showSettings() })
+            })
+            option("Exit to games", danger, centered = true) { if (friends) confirmEnd() else exit() }
             show()
             if (controllerMenu) selectFirst()
         }
+    }
+
+    private fun showSettings() {
+        configuring = true
+        var opened: Sheet? = null
+        opened = host.settings(tilt, feedback, activePlay, restyle = { pad?.reskin() }) {
+            // Already gone when the menu moved to another screen.
+            if (sheet !== opened) return@settings
+            configuring = false
+            rotate()
+            if (car && BuildConfig.CAR_AUDIO) lifecycleScope.launch { core.output(carOutput(carSound(files.game))) }
+            showPause()
+        }
+        sheet = opened
+        opened.show()
     }
 
     private fun confirmExit() {
