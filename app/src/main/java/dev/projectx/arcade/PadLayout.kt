@@ -53,9 +53,9 @@ data class PadLayout(
     // On narrow bezels share the right half between ••• and Cast.
     val castWidth get() = min(50f, bezel.w * (50f / 168f))
 
-    /** Covers the host badges up to the centre logo, extending above the rim for easier taps. */
+    /** Covers the players up to the centre logo, extending above the rim for easier taps. */
     fun playerArea(guests: Int): Box {
-        val width = min(56f + 27f * guests, bezel.w * .43f)
+        val width = min(56f + 40f * guests, bezel.w * .43f)
         return Box(bezel.x, screen.y - 48f, width, 48f)
     }
 

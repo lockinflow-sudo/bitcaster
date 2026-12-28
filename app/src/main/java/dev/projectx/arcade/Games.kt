@@ -26,6 +26,9 @@ object Games {
         return files.filter { it.name !in tracks }.sortedBy { it.name.lowercase() }
     }
 
+    /** Every game with its save details, last played first. */
+    internal fun library(context: Context) = list(context).map { LibraryGame(files(context, it)) }.recent()
+
     // Serialization, migration and deletion share one ordered queue across activity recreations.
     val io = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     fun files(context: Context, game: File) = GameFiles(saves(context), game)

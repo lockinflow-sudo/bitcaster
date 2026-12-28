@@ -18,6 +18,18 @@ class LibraryTest {
         return LibraryGame(files)
     }
 
+    @Test fun dashboardListsEveryGameByLastPlayed() {
+        val old = game("Arcade.sfc", 10000)
+        val recent = game("Solo.gba", 50000)
+        val fresh = listOf(game("A.nes"), game("B.nes"))
+        val all = (fresh.reversed() + old + recent).recent()
+        assertEquals(listOf(recent, old) + fresh, all)
+        // L1 and R1 only stop at systems with games.
+        assertEquals(listOf(null, Console.NES, Console.SNES, Console.GBA).toSet(), all.systems().toSet())
+        assertEquals(null, all.systems().first())
+        assertEquals(4, all.systems().size)
+    }
+
     @Test fun hostingIncludesResumeGameAndSkipsHandhelds() {
         val recent = game("Robot Hop.nes", 50000)
         val other = game("Arcade.sfc")

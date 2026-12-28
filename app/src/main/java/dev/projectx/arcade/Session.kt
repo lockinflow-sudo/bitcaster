@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.ShaderConfig
+import com.swordfish.libretrodroid.Variable
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.coroutines.resume
@@ -78,6 +79,9 @@ internal class Session(val view: GLRetroView, private val files: GameFiles) : Li
             gate.use { view.shader = if (enabled) ShaderConfig.Default else ShaderConfig.Sharp }
         }
     }
+
+    /** Reopens the audio stream, so only call it while paused. */
+    suspend fun output(variable: Variable) = onCore { view.updateVariables(variable); true } == true
 
     /**
      * PCSX ReARMed reads sticks only from a DualShock: RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1).

@@ -1,0 +1,205 @@
+diff --git i/libretrodroid/src/main/cpp/audio.cpp w/libretrodroid/src/main/cpp/audio.cpp
+index c6e721a..53b7c81 100644
+--- i/libretrodroid/src/main/cpp/audio.cpp
++++ w/libretrodroid/src/main/cpp/audio.cpp
+@@ -19,25 +19,43 @@
+ 
+ #include "audio.h"
+ #include <cmath>
++#include <cstdlib>
+ #include <memory>
+ 
+ namespace libretrodroid {
+ 
+-Audio::Audio(int32_t sampleRate, double refreshRate, bool preferLowLatencyAudio) {
++Audio::Audio(int32_t sampleRate, double refreshRate, bool preferLowLatencyAudio, bool carAudio, const std::string& output) {
+     LOGI("Audio initialization has been called with input sample rate %d", sampleRate);
+ 
++    this->carAudio = carAudio;
++    parseOutput(output);
+     contentRefreshRate = refreshRate;
+     inputSampleRate = sampleRate;
+     audioLatencySettings = findBestLatencySettings(preferLowLatencyAudio);
+     initializeStream();
+ }
+ 
++void Audio::parseOutput(const std::string& output) {
++    promptChannel = output == "prompt";
++    deviceId = output.rfind("device:", 0) == 0 ? std::atoi(output.c_str() + 7) : oboe::kUnspecified;
++}
++
++void Audio::setOutput(const std::string& output) {
++    parseOutput(output);
++    if (stream != nullptr) stream->close();
++    initializeStream();
++    if (startRequested) start();
++}
++
+ bool Audio::initializeStream() {
+     LOGI("Using low latency stream: %d", audioLatencySettings->useLowLatencyStream);
+ 
+     int32_t audioBufferSize = computeAudioBufferSize();
+ 
+     oboe::AudioStreamBuilder builder;
++    if (promptChannel) builder.setUsage(oboe::Usage::AssistanceNavigationGuidance);
++    else if (carAudio) builder.setUsage(oboe::Usage::Game);
++    builder.setDeviceId(deviceId);
+     builder.setChannelCount(2);
+     builder.setDirection(oboe::Direction::Output);
+     builder.setFormat(oboe::AudioFormat::I16);
+@@ -51,7 +69,14 @@ bool Audio::initializeStream() {
+     }
+ 
+     oboe::Result result = builder.openManagedStream(stream);
++    if (result != oboe::Result::OK && deviceId != oboe::kUnspecified) {
++        // The chosen output is gone, such as unplugged headphones.
++        deviceId = oboe::kUnspecified;
++        builder.setDeviceId(deviceId);
++        result = builder.openManagedStream(stream);
++    }
+     if (result == oboe::Result::OK) {
++        LOGI("Audio output: requested device %d, opened %d, prompt=%d", deviceId, stream->getDeviceId(), promptChannel);
+         baseConversionFactor = (double) inputSampleRate / stream->getSampleRate();
+         fifoBuffer = std::make_unique<oboe::FifoBuffer>(2, audioBufferSize);
+         temporaryAudioBuffer = std::unique_ptr<int16_t[]>(new int16_t[audioBufferSize]);
+@@ -75,7 +100,7 @@ std::unique_ptr<Audio::AudioLatencySettings> Audio::findBestLatencySettings(bool
+ 
+ int32_t Audio::computeAudioBufferSize() {
+     double maxLatency = computeMaximumLatency();
+-    LOGI("Average audio latency set to: %f ms", maxLatency * 0.5);
++    LOGI("Audio queue target: %f ms (car=%d)", maxLatency * targetFill(), carAudio);
+     double sampleRateDivisor = 500.0 / maxLatency;
+     return roundToEven(inputSampleRate / sampleRateDivisor);
+ }
+@@ -131,8 +156,8 @@ double Audio::computeDynamicBufferConversionFactor(double dt) {
+     double framesCapacityInBuffer = fifoBuffer->getBufferCapacityInFrames();
+     double framesAvailableInBuffer = fifoBuffer->getFullFramesAvailable();
+ 
+-    // Error is represented by normalized distance to half buffer utilization. Range [-1.0, 1.0]
+-    double errorMeasure = (framesCapacityInBuffer - 2.0f * framesAvailableInBuffer) / framesCapacityInBuffer;
++    // Normalize around the desired queue depth, preserving the original controller gain.
++    double errorMeasure = std::clamp(2.0 * (targetFill() - framesAvailableInBuffer / framesCapacityInBuffer), -1.0, 1.0);
+ 
+     errorIntegral += errorMeasure * dt;
+ 
+diff --git i/libretrodroid/src/main/cpp/audio.h w/libretrodroid/src/main/cpp/audio.h
+index b0cb5ed..4477292 100644
+--- i/libretrodroid/src/main/cpp/audio.h
++++ w/libretrodroid/src/main/cpp/audio.h
+@@ -19,6 +19,7 @@
+ #define LIBRETRODROID_AUDIO_H
+ 
+ #include <array>
++#include <string>
+ #include <unistd.h>
+ #include <oboe/Oboe.h>
+ #include <oboe/FifoBuffer.h>
+@@ -38,7 +39,7 @@ private:
+     const AudioLatencySettings LOW_LATENCY_SETTINGS { 4, true };
+ 
+ public:
+-    Audio(int32_t sampleRate, double refreshRate, bool preferLowLatencyAudio);
++    Audio(int32_t sampleRate, double refreshRate, bool preferLowLatencyAudio, bool carAudio, const std::string& output);
+     ~Audio() override = default;
+ 
+     void start();
+@@ -55,14 +56,21 @@ public:
+ public:
+     void write(const int16_t *data, size_t frames);
+     void setPlaybackSpeed(const double newPlaybackSpeed);
++    /** "car", "prompt" or "device:<Android audio device id>". Call while playback is stopped. */
++    void setOutput(const std::string& output);
+ 
+ private:
+     static int32_t roundToEven(int32_t x);
+     double computeDynamicBufferConversionFactor(double dt);
+     int32_t computeAudioBufferSize();
+     bool initializeStream();
++    void parseOutput(const std::string& output);
+     std::unique_ptr<Audio::AudioLatencySettings> findBestLatencySettings(bool preferLowLatencyAudio);
+     double computeMaximumLatency() const;
++    // Keep the full FIFO for bursty delivery. Target one frame on the four-frame path.
++    double targetFill() const {
++        return carAudio && audioLatencySettings->useLowLatencyStream ? 0.25 : 0.5;
++    }
+ 
+ private:
+     const double kp = 0.006;
+@@ -77,6 +85,9 @@ private:
+     oboe::ManagedStream stream = nullptr;
+     std::unique_ptr<oboe::LatencyTuner> latencyTuner = nullptr;
+ 
++    bool carAudio = false;
++    bool promptChannel = false;
++    int32_t deviceId = oboe::kUnspecified;
+     bool startRequested = false;
+     int32_t inputSampleRate;
+     double contentRefreshRate = 60.0;
+diff --git i/libretrodroid/src/main/cpp/libretrodroid.cpp w/libretrodroid/src/main/cpp/libretrodroid.cpp
+index 4fc33ef..e916529 100644
+--- i/libretrodroid/src/main/cpp/libretrodroid.cpp
++++ w/libretrodroid/src/main/cpp/libretrodroid.cpp
+@@ -129,6 +129,12 @@ void LibretroDroid::changeDisk(unsigned int index) {
+ }
+ 
+ void LibretroDroid::updateVariable(const Variable& variable) {
++    if (variable.key == "bitcaster_car_output") {
++        if (carOutput == variable.value) return;
++        carOutput = variable.value;
++        if (audio != nullptr) audio->setOutput(carOutput);
++        return;
++    }
+     Environment::getInstance().updateVariable(variable.key, variable.value);
+ }
+ 
+@@ -291,7 +297,15 @@ void LibretroDroid::create(
+     core->retro_set_input_poll(&callback_retro_set_input_poll);
+     core->retro_set_input_state(&callback_set_input_state);
+ 
++    // Consume this frontend option before forwarding the core's own variables.
++    carAudio = false;
++    audio = nullptr;
++    carOutput = "car";
+     std::for_each(variables.begin(), variables.end(), [&](const Variable& v) {
++        if (v.key == "bitcaster_car_audio") {
++            carAudio = v.value == "low_latency";
++            return;
++        }
+         updateVariable(v);
+     });
+ 
+@@ -610,7 +624,7 @@ void LibretroDroid::afterGameLoad() {
+     audio = std::make_unique<Audio>(
+         (int32_t) std::lround(inputSampleRate),
+         system_av_info.timing.fps,
+-        preferLowLatencyAudio
++        preferLowLatencyAudio, carAudio, carOutput
+     );
+ 
+     updateAudioSampleRateMultiplier();
+diff --git i/libretrodroid/src/main/cpp/libretrodroid.h w/libretrodroid/src/main/cpp/libretrodroid.h
+index c92d867..de9fd4d 100644
+--- i/libretrodroid/src/main/cpp/libretrodroid.h
++++ w/libretrodroid/src/main/cpp/libretrodroid.h
+@@ -159,6 +159,8 @@ private:
+     unsigned int frameSpeed = 1;
+     bool audioEnabled = true;
+     bool preferLowLatencyAudio = false;
++    bool carAudio = false;
++    std::string carOutput = "car";
+     bool rumbleEnabled = false;
+ 
+     ShaderManager::Config fragmentShaderConfig = ShaderManager::Config {
+diff --git i/libretrodroid/src/main/cpp/libretrodroidjni.cpp w/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+index 41b69c1..86c9936 100644
+--- i/libretrodroid/src/main/cpp/libretrodroidjni.cpp
++++ w/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+@@ -82,7 +82,7 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_updateVari
+     jobject variable
+ ) {
+     Variable v = JavaUtils::variableFromJava(env, variable);
+-    Environment::getInstance().updateVariable(v.key, v.value);
++    LibretroDroid::getInstance().updateVariable(v);
+ }
+ 
+ JNIEXPORT jobjectArray JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_getVariables(

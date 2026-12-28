@@ -12,6 +12,21 @@ BitCaster runs games with five libretro cores. They aren't stored in the repo. `
 
 The files are unmodified builds from the [libretro buildbot](https://buildbot.libretro.com/nightly/android/latest/), renamed with a `lib` prefix so Android installs them. The commits above come from the version text inside each file. BitCaster loads them through [LibretroDroid 0.14.0](https://github.com/Swordfish90/LibretroDroid/tree/0.14.0), which is GPL-3.0.
 
+## Android Auto audio
+
+To build the Android Auto audio option with the standard game cores on ARM64, run:
+
+```sh
+scripts/ps2/frontend.sh arm64-v8a
+./gradlew -PcarAudio :app:assembleDebug
+```
+
+This builds only the native LibretroDroid frontend. For an emulator use `x86_64` and add `-Pemulator`. The PSP, PS2 and custom core builds also include the [audio patch](../scripts/cores/car-audio.patch) when rebuilt. Rebuild any cached frontend before testing. For a combined PSP and PS2 build the PS2 frontend takes precedence unless you use custom cores.
+
+The low-latency option requests game audio and targets a quarter of the four-frame queue on AAudio. It keeps the full queue available for bursts. Standard and non-car sessions use the previous target of half the queue. Logcat reports the target in milliseconds under `libretrodroid`. This value excludes Android Auto transport and speaker latency.
+
+The patch also reads `bitcaster_car_output`: `car`, `prompt` (navigation guidance usage) or `device:<id>` for one Android audio device. It can change while the game is paused.
+
 ## Optional custom cores
 
 For a trimmed ARM64 build, run `scripts/build-cores.sh` and add `-PcustomCores` to Gradle.
@@ -26,7 +41,7 @@ Releases from 0.3.1 include PSP. A build of your own needs these steps.
 
 ## Snes9x is non-commercial
 
-Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Help and about → Licenses**.
+Snes9x may be used and shared for free, but not commercially. That includes charging for it, selling it in a bundle or using it to promote a product. Its license has to come with every copy. The app shows it, with every other license, in **Settings → Help → Licenses**.
 
 PPSSPP and Play! are built from many libraries. Their build scripts collect every notice with [notices.py](../scripts/notices.py). When you update either one, check that its list still matches what gets compiled in.
 

@@ -27,7 +27,7 @@ BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStati
 2. Open it and allow installs from your browser if Android asks.
 3. Open BitCaster and add a game.
 
-To update later, tap the version number at the bottom of **Settings**. It opens the latest release in your browser. Install it over the top to keep your games and saves.
+To update later, open **Settings → Help → See the latest version**. It opens the latest release in your browser. Install it over the top to keep your games and saves.
 
 The Android 13 version asks for network access, to send the picture to the second phone over your Wi-Fi. The part that runs games can't use it. The Android 10 version never asks for it and also works on newer phones, so pick that one if you'd rather not allow it. Either installs over the other.
 
@@ -126,4 +126,4 @@ BitCaster is licensed under [GPL-3.0](LICENSE). It uses [LibretroDroid](https://
 
 **The Snes9x core, which plays SNES games, is free for non-commercial use only**, under the [Snes9x license](app/src/main/assets/licenses/snes9x.txt). Don't sell BitCaster, or anything that includes it, with that core inside. To use BitCaster commercially, build it without Snes9x.
 
-The app shows every license in **Settings → Help and about → Licenses**. BitCaster isn't affiliated with Nintendo or Sony.
+The app shows every license in **Settings → Help → Licenses**. BitCaster isn't affiliated with Nintendo or Sony.

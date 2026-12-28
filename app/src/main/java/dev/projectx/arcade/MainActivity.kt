@@ -1,5 +1,6 @@
 package dev.projectx.arcade
 
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.Intent
@@ -16,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.os.*
 import android.view.*
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity() {
     /** Files waiting for the user to say which system they are for. Kept when the screen turns. */
     private var asking = emptyList<Uri>()
     private var storage: StorageSheet? = null
+    private val pairing = ControllerPairing(this) { !isDestroyed }
     /** How many games didn't fit when the user was last told, so it isn't repeated each time the app opens. */
     private var toldOver = 0
     /** The game to save a copy of, while the user picks where. */
@@ -420,12 +423,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun header() = FrameLayout(this).apply {
-        addView(ConsoleMark(context).apply { contentDescription = "BitCaster, Player 1" }, MATCH_PARENT, dp(48))
+        addView(ConsoleMark(context).also { it.lobby = lobby(); consoleMark = it }, MATCH_PARENT, dp(48))
         addView(SettingsKey(context).apply {
             tap {
                 val before = Skins.summary to Skins.color
                 sheet = settings(TiltSensor(this@MainActivity), help = ::howToPlay,
-                    storage = ::showStorage,
+                    storage = ::showStorage, pair = { pairing.start() },
                     restyle = { board?.redraw() }) {
                     requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this@MainActivity))
                     // Panels, cartridges and keys take the new skin when the library is built again.
@@ -621,20 +624,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        CarControls.phone(this)
+    }
+
+    override fun onPause() {
+        CarControls.leave(this)
+        super.onPause()
+    }
+
     override fun onStart() {
         super.onStart()
         // The setting may have changed in a game.
         requestedOrientation = AutoRotate.orientation(AutoRotate.enabled(this))
         displays.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        getSystemService(InputManager::class.java).registerInputDeviceListener(controllers, null)
+        showPlayers()
         showTv()
         refresh()
         scanFolder()
     }
 
+    // Before a game, a controller paired with the phone uses the dashboard's list of games.
+    @SuppressLint("RestrictedApi") // A public Activity method. AndroidX only restricts its own override.
+    override fun dispatchKeyEvent(event: KeyEvent) =
+        CarScreenActivity.active?.gamepad(event) == true || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent) =
+        CarScreenActivity.active?.gamepad(event) == true || super.dispatchGenericMotionEvent(event)
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // Also after a game on Android Auto, which this screen stays open behind.
+        if (hasFocus) showPlayers()
         // Sheets, the keyboard and other apps can leave the bars showing.
         if (hasFocus && split) hideBars()
+        if (hasFocus) offerSetup()
+    }
+
+    private var consoleMark: ConsoleMark? = null
+    private fun showPlayers() { consoleMark?.lobby = lobby() }
+
+    private val controllers = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) { showPlayers(); offerSetup() }
+        override fun onInputDeviceRemoved(id: Int) = showPlayers()
+        override fun onInputDeviceChanged(id: Int) = showPlayers()
+    }
+
+    /** A controller used for the first time. Anything already open comes first, and focus returns here after it. */
+    private fun offerSetup() {
+        if (!hasWindowFocus()) return
+        val entry = PadSetups.next(this, getSystemService(InputManager::class.java).gamepads(),
+            SavedControllers(this).all(), pairedKinds()) ?: return
+        sheet = newController(this, entry) {}.apply { show() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -648,6 +691,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         displays.unregisterDisplayListener(listener)
+        getSystemService(InputManager::class.java).unregisterInputDeviceListener(controllers)
         super.onStop()
     }
 
@@ -842,11 +886,13 @@ class MainActivity : ComponentActivity() {
             filter = null
             setSearch(false)
         }
+        val screen = CarScreenActivity.active
         val launch = Intent(this, GameActivity::class.java)
+            .putExtra(GameActivity.EXTRA_CAR, screen != null)
             .putExtra(GameActivity.EXTRA_GAME, game.absolutePath)
             .putExtra(GameActivity.EXTRA_CONTINUE, resume)
             .putExtra(GameActivity.EXTRA_FRIEND, friend)
-        if (friend) friendSetup.launch(launch) else startActivity(launch)
+        if (friend && screen == null) friendSetup.launch(launch) else (screen ?: this).startActivity(launch)
     }
 }
 
@@ -863,11 +909,14 @@ private const val HELP_CONTROLLERS =
     "1.  Turn on the gamepad and put it in pairing mode.\n" +
         "2.  In a game, tap ••• then Controllers.\n" +
         "3.  Tap a player, then Pair a new controller.\n" +
-        "4.  Choose your gamepad. Not in the list? Tap Show all Bluetooth devices.\n\n" +
+        "4.  Choose your gamepad. Not in the list? Tap Show all Bluetooth devices.\n" +
+        "5.  Choose its button layout, then press each button it asks for.\n\n" +
+        "Press Select and Start together to pause. They may be marked − and +. " +
+        "A snapshot button works too.\n\n" +
         "Next time, just turn the gamepad on and it joins the game. " +
         "Gamepads you've used before also appear when you tap a player.\n\n" +
         "To take a gamepad out, tap its player, then Remove from game. " +
-        "Remove old gamepads from the list in Settings → Controllers → Saved controllers."
+        "Settings → Controllers shows what's connected, tests its buttons and forgets old gamepads."
 
 private val HELP_PHONE =
     "Open Play with a friend on both phones. Choose Host a game on the phone with the game, or tap ⋮ → Host this game.\n\n" +

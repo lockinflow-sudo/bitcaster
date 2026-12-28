@@ -40,12 +40,16 @@ internal abstract class Instrument(context: Context) : View(context) {
 }
 
 internal class ConsoleMark(context: Context) : Instrument(context) {
+    var lobby = Lobby(context.thisKind)
+        set(value) {
+            field = value
+            contentDescription = "BitCaster, ${value.description}"
+            invalidate()
+        }
+
     override fun Circuit.paint(w: Float, h: Float) {
         val cy = h / 2
-        dot(21f, cy, 7f, 0xff070812)
-        glow(21f, cy, 13f, 0x8862ffe0)
-        dot(21f, cy, 3.4f, mint.toLong())
-        label("P1", 41f, cy, 12f, mint.toLong(), true)
+        at(21f, cy) { players(lobby, 12f, w / 2 - 21 - 27) }
         mark(w / 2, cy, 18f)
     }
 }

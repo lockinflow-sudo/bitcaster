@@ -35,6 +35,7 @@ for module in armips libadrenotools; do
     git -C "$src/ext/$module" submodule update --init --depth 1
 done
 checkout Swordfish90/LibretroDroid "$frontend" "$lrd" "$root/scripts/psp/frontend.patch"
+checkout Swordfish90/LibretroDroid "$frontend" "$lrd" "$root/scripts/cores/car-audio.patch"
 git -C "$lrd" submodule update --init --jobs "$jobs" --depth 1
 cmake -S "$lrd/libretrodroid/src/main/cpp" -B "$lrd/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \

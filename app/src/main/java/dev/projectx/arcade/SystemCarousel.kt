@@ -10,8 +10,9 @@ import android.widget.LinearLayout
 import kotlin.math.abs
 
 /** Three accessible targets. Swipes, taps and left/right controller keys use the same ring. */
-internal class SystemCarousel(context: Context, private val select: (Console?) -> Unit) : LinearLayout(context) {
-    private val systems = listOf(null) + Console.entries.filter { it.available }
+internal class SystemCarousel(context: Context,
+    private val systems: List<Console?> = listOf(null) + Console.entries.filter { it.available },
+    private val select: (Console?) -> Unit) : LinearLayout(context) {
     private var index = 0
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var down = 0f
@@ -42,7 +43,7 @@ internal class SystemCarousel(context: Context, private val select: (Console?) -
         invalidate()
     }
 
-    private fun shift(step: Int) {
+    fun shift(step: Int) {
         bind(systems[(index + step + systems.size) % systems.size])
         cards.forEach {
             it.translationX = step * width * .22f

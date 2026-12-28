@@ -2,11 +2,36 @@
 
 How the controls and settings work. To install the app and add games, start with the [README](../README.md).
 
+## Android Auto preview
+
+Use a phone running Android 15 or later and a compatible Android Auto head unit while parked. The game and saves stay on the phone.
+
+1. Add games to BitCaster on the phone. If you want a physical gamepad, pair it with the phone.
+2. Open BitCaster from the Android Auto launcher. The dashboard shows a controller, your phone's name and **Choose a game on your phone**.
+3. Open BitCaster on the same phone and start or resume a game. The dashboard shows the game. The phone shows the touch controller. Keep BitCaster open on the phone for gamepad input.
+4. Use the phone's menu key, or swipe back, to pause. The menu opens on the phone and the dashboard shows **Paused**. If you leave BitCaster on the phone while the menu is open, it moves to the dashboard. Exit the game before disconnecting.
+
+On a gamepad, press **Select** and **Start** together (**−** and **+** on some) to open the menu on the dashboard instead. A Guide or PS button may work too, but Android often keeps Home for itself. Move with the d-pad or left stick. The menu says which buttons choose and go back. Tap **Open menu here** on the phone for the full menu.
+
+With a gamepad connected and BitCaster open on the phone, you can also pick games on the dashboard. Press **A** (✕ on PlayStation) or **Start** on the start screen, or choose **Change game** in the gamepad's menu. Games are listed by when you last played them, and continue where you left off. Left and right, or **L1** and **R1**, turn the same carousel of systems as in the library, with only the systems you have games for. Changing games saves the current one first. Controllers don't tell Android whether **A** is the bottom or right button, so BitCaster learns it from the button you press here.
+
+If you leave BitCaster on the phone or its screen turns off during a game, the game pauses and saves. Open BitCaster on the phone again, or choose **Resume** or **Exit to games** on the dashboard.
+
+Games play through the car speakers. Wireless Android Auto can delay car sound by about half a second. A USB connection avoids this. On builds with [Android Auto audio support](cores.md#android-auto-audio), you can also choose another sound output in **Pause → Game options**. BitCaster remembers the choice for that game. To change what other games use, open **Settings → Android Auto**:
+
+- **Car speakers** is the default.
+- **Car speakers · Voice channel (test)** sends the sound the way navigation prompts go. It may arrive sooner on some receivers, but can sound worse or lower other audio.
+- **Phone or wired headphones** plays the sound from the phone, without Android Auto's delay.
+
+**Low latency audio**, on the same page, shortens the emulator's audio queue for wired and wireless Android Auto. If sound crackles, drops out or plays through the wrong speaker, turn it off. It applies to the next game you start. Phone and TV play keep their usual settings.
+
+The dashboard picture fills the screen by default, which stretches most games. Use **Pause → Game options → Picture** to choose Original or Zoom. The dashboard changes as you tap, so you can compare them. BitCaster remembers this for each console, separately from the TV setting.
+
 ## TV performance
 
-On the host, open **Pause → TV rendering**. Start with **1080p · Balanced**. If the picture stutters, try **720p · Performance** in the same part of the game. The choice applies immediately and carries over to future games. It limits the size of the picture BitCaster draws. Smart View and the TV still control the wireless stream and display settings.
+On the host, start casting, then open **Pause → Game options**. Start with **TV quality** at **1080p**. If the picture stutters, try **720p** in the same part of the game. The choice applies when you resume and carries over to future games. It limits the size of the picture BitCaster draws. Smart View and the TV still control the wireless stream and display settings.
 
-**Picture** remembers a setting for each console. Original keeps the whole picture in proportion. Full screen stretches it to fit the TV. Zoom crops the edges and can hide scores or menus. Games that draw their own borders may still show them.
+**TV picture** remembers a setting for each console. Original keeps the whole picture in proportion. Full screen stretches it to fit the TV. Zoom crops the edges and can hide scores or menus. Games that draw their own borders may still show them.
 
 For NES, Game Boy, SNES and PlayStation, turn on **Smoothing** to soften pixel edges. For PSP, try **PSP resolution → 2×** for sharper 3D graphics. Try 3× or 4× if play stays smooth. Return to 1× if the phone gets hot or the game slows down. Changing PSP resolution while casting saves and reloads the game. These choices only affect TV play.
 
@@ -16,19 +41,24 @@ For a two-player test, choose **Gamepad only** on the second phone. Compare how 
 
 Open **Pause → Controllers**, or tap the player number in the top bar (except on Game Boy and Game Boy Advance). Each player is a seat, with an icon and the name of what controls it. NES, SNES and PlayStation have two seats, or four on NES with the Four Score. Game Boy, Game Boy Color and Game Boy Advance have one.
 
-The phone always controls P1. A gamepad in P1 shares it with the touchscreen, so you can play alone with a controller. A gamepad that connects outside this menu takes the first open seat, starting with P1. A phone used as a controller takes the first open seat from P2.
+The phone plays as P1 until a controller takes that seat. The phone’s touch, tilt and Active Play controls then turn off and dim, but its menu still works. They come back when the controller turns off. To use both at once, tap P1’s seat and turn on **Use the touchscreen too**. A gamepad that connects outside this menu takes the first open seat, starting with P1. A phone used as a controller takes the first open seat from P2.
 
 - **Pair a controller** — Put it in pairing mode, tap the seat you want, then **Pair a new controller**. Allow **Nearby devices** if prompted, and choose it in Android’s picker. It takes the seat you tapped. The picker lists likely controllers only. If yours is missing, choose **Show all Bluetooth devices**.
-- **Saved controllers** — Controllers you’ve used are listed when you tap a seat. Choose one, then turn it on, and it takes that seat. To forget one, tap a seat, then **Manage saved controllers**, or open **Settings → Controllers** in the library. The list stays on your device.
+- **Saved controllers** — Controllers you’ve used are listed when you tap a seat. Choose one, then turn it on, and it takes that seat. The list stays on your device.
+- **See, test or forget controllers** — **Settings → Controllers** shows which controllers are connected and pairs new ones. Tap a connected gamepad to light up its buttons as you press them, or any saved controller to forget it. BitCaster can’t connect a gamepad itself. Turn the gamepad on and it reconnects. In a game, tap a seat, then **Test buttons**, or **Change controller → Test or forget controllers**.
+- **See who’s connected** — The library’s top bar and the Android Auto start screen show each player’s number beside what they’re using: a gamepad, or a phone or tablet used as a controller. This phone is P1 until a gamepad takes over. The order is the one a new game would use, including any seats you chose. Many games only have two seats, or one.
+- **Set up the buttons** — The first time a gamepad connects, choose whether its buttons are laid out like Nintendo’s, Xbox’s or PlayStation’s, then press each one BitCaster asks for. Menus then show the right letters, and games get the right buttons even from a gamepad that sends them in another order. Change it any time: **Settings → Controllers**, tap the gamepad, then **Button layout**. Forgetting a gamepad clears its layout.
 - **Move or swap** — Tap a seat, then a connected controller, or press a button on the controller you want. If both already have seats, they swap.
+- **Pause** — Press **Select** and **Start** together (**−** and **+** on some). A snapshot button, as on Nintendo-style gamepads, may also open and close the menu. Home may go to Android instead.
+- **Left stick** — Many PlayStation games only read the d-pad, so a gamepad's left stick works as both there. If a game that uses the stick feels too sensitive, open **Pause → Game options** and turn off **Left stick as d-pad**. The choice is saved for each game.
 - **Remove or disconnect** — Tap a connected seat. **Remove from game** keeps the controller connected but out of the game until you choose it again. **Disconnect controller** opens Android’s Bluetooth settings. A phone used as a controller disconnects at once.
 - **Three or four players** — Choose **Use 3–4 players** for a compatible NES game. Choose **Use two players** to turn the adapter off.
 
 Android’s picker needs Location services turned on, but the standard build doesn’t request location or internet access. If the picker is unavailable, use the **Bluetooth settings** fallback. Controllers already paired with Android work without granting Nearby devices access.
 
-The host’s top bar shows connected players next to P1. The badges stay visible between turns. The game decides whose turn it is.
+The bar above the game, on the phone too while you play on a TV or Android Auto, shows each player’s number and what they’re using. It stays visible between turns. The game decides whose turn it is.
 
-Resume and select the multiplayer mode inside the game. Some games check for the adapter at startup. Save your progress before restarting. Seats last for the current game session, including when you move to a TV. Check the seats after reconnecting identical controllers.
+Resume and select the multiplayer mode inside the game. Some games check for the adapter at startup. Save your progress before restarting. Seats you choose carry over to the next game, and last until BitCaster closes. A game with fewer seats puts P3 or P4 in an open one, and they get their seat back in the next four-player game. BitCaster also remembers **Use 3–4 players** for each game until it closes. Check the seats after reconnecting identical controllers.
 
 SNES, PlayStation and PlayStation 2 support two players. The controller phone switches to landscape and shows the matching face and shoulder buttons. On PlayStation and PlayStation 2, its on-screen sticks work too when both phones run this version. Game Boy, Game Boy Advance and PSP use one controller port. Link cable and PSP wireless play aren’t supported.
 
@@ -86,7 +116,7 @@ Only the Linked Play build requests `INTERNET` and `ACCESS_NETWORK_STATE`. Andro
 
 ## Active Play
 
-Turn on **Active Play** in **Settings → Gameplay → Motion**, from the home screen or the pause menu. **Active Play options** holds the jump and run settings. Hold the phone securely near your chest and wait a moment for the accelerometer to settle. The live preview shows detected actions without sending them to the game.
+Turn on **Active Play** in **Settings**, from the home screen or the pause menu. **Motion → Active Play options** holds the jump and run settings. Hold the phone securely near your chest and wait a moment for the accelerometer to settle. The live preview shows detected actions without sending them to the game.
 
 Open **Calibration wizard** on the Motion page while Active Play is on. Hold the phone steady in your playing position, then record two low and two high jumps. Walk, jog and run in place for six seconds each after the countdown. Keep the phone moving with you. The wizard checks for a steady pace and replays the samples through the movement detector to select step sensitivity. If the speeds overlap, go back and repeat the affected stage.
 
@@ -105,7 +135,7 @@ Active Play starts off. It uses the phone accelerometer and works alongside tilt
 
 ## Tilt controls
 
-Open the gear on the home screen or **Pause → Settings** during a game, then **Gameplay → Motion**. Turn on **Tilt controls**, open **Tilt options**, hold the phone at your usual angle, and tap **Set neutral position**. BitCaster remembers that angle separately for each screen rotation. Until you set it, the starting angle on each resume acts as neutral.
+Open the gear on the home screen or **Pause → Settings** during a game. Turn on **Tilt**, open **Motion → Tilt options**, hold the phone at your usual angle, and tap **Set neutral position**. BitCaster remembers that angle separately for each screen rotation. Until you set it, the starting angle on each resume acts as neutral.
 
 Lower an edge to move that way. The live preview shows the measured angles and the D-pad direction. Increase sensitivity for smaller movements or increase the dead zone if your hands drift. By default, each axis presses at 11° and releases at 5°. You can invert vertical movement or restrict tilt to left and right.
 
@@ -113,13 +143,13 @@ Touching the D-pad temporarily overrides tilt. A, B, Start and Select still work
 
 ## Auto-rotate
 
-Turn on **Auto-rotate** in **Settings → Display**, from the home screen or the pause menu, to make BitCaster turn with your device even when Android's own auto-rotate is off. The screen turns once you close Settings. When it's off, BitCaster follows Android's setting. SNES and PlayStation games always play in landscape.
+Turn on **Auto-rotate** in **Settings**, from the home screen or the pause menu, to make BitCaster turn with your device even when Android's own auto-rotate is off. The screen turns once you close Settings. When it's off, BitCaster follows Android's setting. SNES and PlayStation games always play in landscape.
 
 Held sideways, the game library hides Android's status and navigation bars, as games do. Swipe in from the edge to bring them back for a moment.
 
 ## Controller feedback
 
-Open **Settings → Gameplay → Vibration** on the home screen or while paused. Enable **Rumble**, adjust the intensity (initially 65%), and tap **Test vibration**. On phones without amplitude control, the pulse timing changes with intensity. **Button feedback** controls the touch D-pad and game buttons independently and follows Android’s touch feedback settings.
+Open **Settings → Vibration** on the home screen or while paused. Enable **Rumble**, adjust the intensity (initially 65%), and tap **Test vibration**. On phones without amplitude control, the pulse timing changes with intensity. **Button feedback** controls the touch D-pad and game buttons independently and follows Android’s touch feedback settings.
 
 - **Native game rumble** follows player one's rumble signals in supported games. Each sustained vibration is capped at five seconds per strength change.
 - **Experimental impact detection** looks for a brief bright or red flash that returns to the previous scene. It samples only the game surface while playing, including on TV, and stores no recordings. It can react to unrelated flashes, miss damage, and use extra battery. It starts off. Native rumble takes priority.

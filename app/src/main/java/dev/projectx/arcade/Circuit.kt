@@ -8,10 +8,6 @@ enum class Player(val ink: Int) {
     P1(0xff62ffe0.toInt()), P2(0xffff8566.toInt()), P3(0xffffd857.toInt()), P4(0xffc7a2ff.toInt())
 }
 
-// P1 always has the host touchscreen. Preserve port numbers across gaps.
-internal fun guestBadges(seats: List<String?>) =
-    Player.entries.filterIndexed { port, _ -> port > 0 && seats.getOrNull(port) != null }
-
 internal object Shell {
     const val FALLBACK = 36f
     /** Centre of a corner screw: tucked into the rounded corner, clear of the inner rim. */
@@ -229,7 +225,7 @@ internal class Circuit(private var canvas: Canvas? = null) {
     }
 
     fun bezel(l: PadLayout, player: Player, casting: Boolean = false, remote: Boolean = false,
-        assigned: Boolean = !remote, guests: List<Player> = emptyList()) {
+        assigned: Boolean = !remote, lobby: Lobby? = null) {
         val b = l.bezel
         val accent = player.ink.toLong()
         glow(b.cx, b.bottom, b.w * .56f, t(0x50cb56ff))
@@ -251,18 +247,67 @@ internal class Circuit(private var canvas: Canvas? = null) {
         }
         // Leave room for the logo on narrow landscape bezels.
         val scale = min(1f, b.w / 208f)
-        val step = if (guests.isEmpty()) 0f else min(27f, (b.w / (2 * scale) - 60) / guests.size)
-        at(b.x + 20 * scale, (s.y + b.y) / 2, scale) {
+        if (lobby != null) {
+            // Clear of the rounded corner, which reaches further in the closer the icons are to the top.
+            val rise = (26 - ((s.y - b.y) / 2 - 7 * scale)).coerceIn(0f, 23f)
+            val left = 26 - kotlin.math.sqrt(23 * 23 - rise * rise) + 6 + 8 * scale
+            at(b.x + left, (s.y + b.y) / 2, scale) { players(lobby, 10f, (b.w / 2 - left) / scale - 22) }
+        } else at(b.x + 20 * scale, (s.y + b.y) / 2, scale) {
             dot(0f, 0f, 6f, 0xff030308)
             glow(0f, 0f, 11f, 0x805fffe0)
             dot(0f, 0f, 3f, accent)
             label(if (assigned) player.name else "PAD", 18f, 0f, 10f, accent, true)
-            guests.forEachIndexed { index, guest ->
-                label(guest.name, 18f + (index + 1) * step, 0f, 10f, guest.ink.toLong(), true)
-            }
         }
         if (!remote) at(b.right - l.castWidth / 2, (s.y + b.y) / 2, min(1f, b.w / 208f)) {
             cast(0f, 0f, 17f, casting, 0xaaeeeeee)
+        }
+    }
+
+    /** Each player's number and what they hold: a gamepad, or a phone or tablet. Shrinks to fit [room]. */
+    fun players(lobby: Lobby, size: Float, room: Float) {
+        val unit = size / 10
+        at(0f, 0f, unit * min(1f, room / (unit * players(lobby, false)))) { players(lobby, true) }
+    }
+
+    /** Returns the width. */
+    private fun players(lobby: Lobby, draw: Boolean): Float {
+        var x = -8f
+        for (player in Player.entries) {
+            val kind = lobby.seats.getOrNull(player.ordinal)?.kind
+            if (kind == null && player != Player.P1) continue
+            if (x > -8f) x += 9
+            val ink = player.ink.toLong()
+            if (player == Player.P1) lobby.me?.let { me ->
+                if (draw) device(me, x, ink)
+                x += me.span + 3
+            }
+            if (kind != null) {
+                if (draw) device(kind, x, ink)
+                x += kind.span + 3
+            }
+            if (draw) label(player.name, x + 6, 0f, 10f, ink, true)
+            x += 12
+        }
+        return x + 8
+    }
+
+    private val Kind.span get() = if (this == Kind.GAMEPAD) 16f else 8.5f
+
+    private fun device(kind: Kind, left: Float, ink: Long) = at(left + kind.span / 2, 0f) {
+        glow(0f, 0f, 14f, ink and 0x60ffffff)
+        if (kind == Kind.GAMEPAD) {
+            box(-8f, -4.5f, 16f, 8f, 4f, ink)
+            box(-8f, -1f, 5.5f, 7f, 2.7f, ink)
+            box(2.5f, -1f, 5.5f, 7f, 2.7f, ink)
+            box(-6f, -1.2f, 4.4f, 1.4f, .3f, 0xff0e0e18)
+            box(-4.5f, -2.7f, 1.4f, 4.4f, .3f, 0xff0e0e18)
+            dot(3f, .3f, 1f, 0xff0e0e18)
+            dot(5.2f, -1.4f, 1f, 0xff0e0e18)
+        } else {
+            val w = kind.span
+            box(-w / 2, -7f, w, 14f, 1.8f, ink)
+            box(-w / 2 + 1.3f, -5.4f, w - 2.6f, 9.4f, .5f, 0xff0e0e18)
+            box(-1.4f, 5f, 2.8f, 1f, .5f, 0xff0e0e18)
         }
     }
 

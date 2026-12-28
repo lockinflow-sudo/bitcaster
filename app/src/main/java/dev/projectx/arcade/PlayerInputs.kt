@@ -10,6 +10,9 @@ internal class PlayerInputs(
     init { require(capacity in 1..8) }
 
     data class Pad(val id: Int, val descriptor: String, val name: String)
+    data class Seat(val descriptor: String, val name: String?)
+    /** Who the player put where, and who they took out. Carried from game to game. */
+    data class Plan(val seats: List<Seat?>, val benched: Set<String>)
     private class State {
         val keys = mutableSetOf<Int>()
         var x = 0
@@ -30,6 +33,8 @@ internal class PlayerInputs(
     val ports get() = pads.indices
     fun pad(port: Int) = pads[port]
     fun port(id: Int) = pads.indexOfFirst { it?.id == id }
+    /** A controller in P1 plays instead of this device, unless they [share] the seat. */
+    fun deviceOff(share: Boolean) = !share && pads[0] != null
 
     fun remember(port: Int, descriptor: String?, name: String? = null) {
         remembered[port] = descriptor
@@ -42,6 +47,23 @@ internal class PlayerInputs(
     fun waiting(port: Int) = pads[port] == null && remembered[port] != null
     fun benched() = benched.toList()
     fun bench(descriptors: Collection<String>) { benched += descriptors }
+    /** The first [count] seats as they are now, leaving out those that don't [keep]. Later seats stay as in [old]. */
+    fun plan(count: Int, old: Plan?, keep: (Int) -> Boolean = { true }): Plan {
+        val now = (0 until count).map { p -> remembered[p]?.takeIf { keep(p) }?.let { Seat(it, names[p]) } }
+        val placed = now.mapNotNull { it?.descriptor } + benched
+        return Plan(now + old?.seats.orEmpty().drop(count).map { seat -> seat?.takeIf { it.descriptor !in placed } }, benched.toSet())
+    }
+
+    /** Keeps [plan]'s seats for their devices. A device whose seat isn't in [among] is seated like any other. */
+    fun follow(plan: Plan, among: Iterable<Int>) {
+        for (p in among) plan.seats.getOrNull(p)?.let { remember(p, it.descriptor, it.name) }
+        bench(plan.benched)
+    }
+
+    /** Moves connected devices to their seats in [plan], for seats that have just been added. */
+    fun rejoin(plan: Plan, among: Iterable<Int>) {
+        for (p in among) pads.find { it != null && it.descriptor == plan.seats.getOrNull(p)?.descriptor }?.let { assign(p, it) }
+    }
     fun isBenched(descriptor: String) = descriptor in benched
 
     /**

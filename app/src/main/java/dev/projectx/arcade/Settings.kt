@@ -1,6 +1,7 @@
 package dev.projectx.arcade
 
 import android.content.Intent
+import android.hardware.input.InputManager
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
@@ -15,23 +16,26 @@ import kotlin.math.roundToInt
 private const val LATEST = "https://github.com/lockinflow-sudo/bitcaster/releases/latest"
 
 private enum class Page(val title: String) {
-    MENU("Settings"), GAMEPLAY("Gameplay"), DISPLAY("Display"), HELP("Help and about"),
+    MENU("Settings"), HELP("Help and about"),
     MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour"), LICENSES("Licenses"), LICENSE("License"),
-    CONTROLLERS("Saved controllers"), FORGET("Forget")
+    CONTROLLERS("Controllers"), CONTROLLER("Controller"), SETUP("Button layout"), CAR("Android Auto"), FORGET("Forget")
 }
 
 /**
- * Settings opens on a short menu. Each line opens its own page in the same sheet, and Back returns
+ * Settings opens on a short menu of switches and tiles. Each tile opens a page in the same sheet, and Back returns
  * to the page above. Sensors only run while their own page is open.
  */
 internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = Feedback(this),
     active: ActiveSensor = ActiveSensor(this), help: (() -> Unit)? = null,
-    storage: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
+    storage: (() -> Unit)? = null, pair: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
     val sheet = Sheet(this, Page.MENU.title)
     var page = Page.MENU
     var license = License.BITCASTER
     val saved = SavedControllers(this)
-    var forgetting: SavedControllers.Entry? = null
+    var chosen: SavedControllers.Entry? = null
+    val input = getSystemService(InputManager::class.java)
+    fun connected() = input.gamepads().map { it.descriptor }.toSet()
+    var live = connected()
     fun stack() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val tiltPage = stack()
     val activeGroup = stack()
@@ -85,7 +89,7 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         into.addView(label(title, 17f, mint, true).apply { setPadding(0, dp(14), 0, dp(2)) })
 
     fun toggle(into: LinearLayout, title: String, checked: Boolean, available: Boolean = true,
-        change: (Boolean) -> Unit) = Switch(this).apply {
+        change: (Boolean) -> Unit): Switch = Switch(this).apply {
         text = title
         textSize = 16f
         minHeight = dp(48)
@@ -357,6 +361,7 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
     mappings.forEach { it() }
 
     // Vibration
+    var rumble: Switch? = null
     if (feedback.available) {
         val test = label("Test vibration", 16f, mint, true).apply {
             gravity = Gravity.CENTER
@@ -369,7 +374,7 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             test.alpha = if (test.isEnabled) 1f else .45f
         }
         updateTest()
-        toggle(vibrationPage, "Rumble", feedback.options.rumble) {
+        rumble = toggle(vibrationPage, "Rumble", feedback.options.rumble) {
             feedback.configure(feedback.options.copy(rumble = it))
             updateTest()
         }
@@ -415,50 +420,33 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
     var wizard: Sheet? = null
     lateinit var open: (Page) -> Unit
 
-    fun on(value: Boolean) = if (value) "on" else "off"
-    fun motionSummary() = when {
-        !tilt.available && !active.available -> "No motion sensor"
-        else -> "Tilt ${on(tilt.options.enabled)}  ·  Active Play ${on(active.options.enabled)}"
-    }
-    fun vibrationSummary() = when {
-        !feedback.available -> "No vibration motor"
-        else -> (if (feedback.options.rumble) "Rumble ${feedback.options.intensity}%" else "Rumble off") +
-            "  ·  Buttons ${on(feedback.options.buttons)}"
-    }
-
-    fun savedSummary() = saved.all().size.let { if (it == 0) "None saved" else "$it saved" }
-
-    // Four groups, so the first page stays short. Each opens a page of its own.
+    // What people change often is a switch here. Everything else is one tap away.
     fun showMenu() {
-        sheet.addEntry(entry(Page.GAMEPLAY.title, listOf(Page.MOTION.title, Page.VIBRATION.title).joinToString("  ·  ")) {
-            open(Page.GAMEPLAY)
+        sheet.tiles(buildList {
+            if (AutoRotate.available(this@settings)) add(Tile("Auto-rotate", on = AutoRotate.enabled(this@settings),
+                change = { AutoRotate.enable(this@settings, it) }))
+            if (feedback.available) add(Tile("Rumble", on = feedback.options.rumble,
+                change = { feedback.configure(feedback.options.copy(rumble = it)) }))
+            if (tilt.available) add(Tile("Tilt", on = tilt.options.enabled,
+                change = { tilt.configure(tilt.options.copy(enabled = it)) }))
+            if (active.available) add(Tile("Active Play", on = active.options.enabled,
+                change = { active.configure(active.options.copy(enabled = it)) }))
         })
-        val canRotate = AutoRotate.available(this)
-        sheet.addEntry(entry(Page.DISPLAY.title,
-            "${Skins.summary}  ·  Auto-rotate ${on(AutoRotate.enabled(this) && canRotate)}") { open(Page.DISPLAY) })
-        sheet.addEntry(entry("Controllers", savedSummary()) { open(Page.CONTROLLERS) })
-        if (storage != null) sheet.addEntry(entry("Storage", "Space your games use  ·  Limit " +
-            Storage.limit(this).let { if (it == 0L) "off" else Storage.limitSize(this, it) }) {
-            sheet.dismiss()
-            storage()
+        fun link(to: Page, detail: String, name: String = to.title) = Tile(name, detail, close = false) { open(to) }
+        sheet.tiles(buildList {
+            if (tilt.available || active.available) add(link(Page.MOTION, "Tilt, Active Play"))
+            if (feedback.available) add(link(Page.VIBRATION, "Strength ${feedback.options.intensity}%"))
+            add(link(Page.SKIN, Skins.summary))
+            add(link(Page.CONTROLLERS, if (live.isNotEmpty()) "${live.size} connected"
+                else saved.all().size.let { if (it == 0) "None saved" else "$it saved" }))
+            if (BuildConfig.CAR_AUDIO && android.os.Build.VERSION.SDK_INT >= 35)
+                add(link(Page.CAR, if (carSound == CarSound.PHONE) "Phone sound" else "Car speakers"))
+            if (storage != null) add(Tile("Storage", Storage.limit(this@settings).let {
+                if (it == 0L) "No limit" else "Limit ${Storage.limitSize(this@settings, it)}"
+            }) { storage() })
+            add(link(Page.HELP, if (help != null) "Share, updates" else "Updates, licenses", "Help"))
         })
-        if (help != null) sheet.addEntry(entry("Share BitCaster", ShareApp.DETAIL) {
-            ShareApp.open(this)
-        })
-        sheet.addEntry(entry(Page.HELP.title,
-            if (help != null) "Help  ·  Licenses" else Page.LICENSES.title) { open(Page.HELP) })
-        sheet.option("Done", mint) {}
-        sheet.control(label("${versionLine()}\nSee the latest version ↗", 13f, mint).apply {
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            setPadding(0, dp(12), 0, dp(4))
-            contentDescription = "${versionLine()}. See the latest version on GitHub"
-            // The browser opens the page, so BitCaster itself needs no internet access.
-            tap {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LATEST))) }
-                    .onFailure { toast("No browser found. Go to github.com/lockinflow-sudo/bitcaster.") }
-            }
-        })
+        sheet.option("Done", mint, centered = true) {}
     }
 
     fun showLicenses() {
@@ -472,60 +460,61 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         }
     }
 
-    fun showGameplay() {
-        sheet.addEntry(entry(Page.MOTION.title, motionSummary()) { open(Page.MOTION) })
-        sheet.addEntry(entry(Page.VIBRATION.title, vibrationSummary(), feedback.available) { open(Page.VIBRATION) })
-    }
-
-    fun showDisplay() {
-        sheet.addEntry(entry(Page.SKIN.title, Skins.summary) { open(Page.SKIN) })
-        val rotation = stack().apply {
-            setPadding(dp(16), dp(4), dp(12), dp(10))
-            background = round(panel, 14)
-        }
-        val canRotate = AutoRotate.available(this)
-        toggle(rotation, "Auto-rotate", AutoRotate.enabled(this) && canRotate, canRotate) { AutoRotate.enable(this, it) }
-        rotation.addView(label(if (canRotate) "Turns BitCaster with your device, even if Android’s auto-rotate is off."
-            else "Auto-rotate needs an accelerometer.", 14f, muted))
-        sheet.addEntry(rotation)
-    }
-
     fun showHelp() {
         if (help != null) sheet.addEntry(entry("Help", "Games, controllers and casting") {
             sheet.dismiss()
             help()
         })
+        if (help != null) sheet.addEntry(entry("Share BitCaster", ShareApp.DETAIL) { ShareApp.open(this) })
         sheet.addEntry(entry(Page.LICENSES.title, "BitCaster and what it’s built from") { open(Page.LICENSES) })
+        // The browser opens the page, so BitCaster itself needs no internet access.
+        sheet.addEntry(entry("See the latest version", versionLine()) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LATEST))) }
+                .onFailure { toast("No browser found. Go to github.com/lockinflow-sudo/bitcaster.") }
+        })
     }
 
-    fun showControllers() {
-        val all = saved.all()
-        sheet.control(label(if (all.isEmpty()) "Controllers you use in a game appear here, so you can choose them again later."
-            else "Kept on ${thisDevice.lowercase()} only. Tap one to forget it.", 14f, muted).apply {
+    fun showCar() {
+        sheet.control(label("Where games play their sound in the car. A sound chosen in a game’s pause menu is kept for that game. Wireless Android Auto delays car speakers.", 14f, muted).apply {
             setPadding(dp(10), dp(4), dp(10), dp(8))
         })
-        for (each in all) sheet.item(each.name, lastUsed(each.used), each.kind.icon, "Forget") {
-            forgetting = each
-            open(Page.FORGET)
+        for (sound in CarSound.entries) sheet.item(sound.label, null, mark = if (sound == carSound) "✓" else null) {
+            carSound = sound
+            open(Page.CAR)
         }
+        val group = stack().apply {
+            setPadding(dp(16), dp(4), dp(12), dp(10))
+            background = round(panel, 14)
+        }
+        toggle(group, "Low latency audio", fastCarAudio) { fastCarAudio = it }
+        group.addView(label("Turn off if sound crackles. Applies to the next game you start.", 14f, muted))
+        sheet.addEntry(group)
+    }
+
+    fun bluetoothSettings() {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            .onFailure { toast("Bluetooth settings unavailable.") }
+    }
+
+    fun showControllers() = sheet.controllers(this, controllerList(saved.all(), input.gamepads(), pairedKinds()), pair) {
+        chosen = it
+        open(Page.CONTROLLER)
+    }
+
+    fun showController() {
+        val entry = chosen ?: return
+        sheet.controller(this, entry, entry.descriptor in live, saved.all().any { it.descriptor == entry.descriptor },
+            ::bluetoothSettings, { open(Page.SETUP) }) { open(Page.FORGET) }
     }
 
     fun showForget() {
-        val entry = forgetting ?: return
-        sheet.page("Forget ${entry.name}?")
-        sheet.control(label("BitCaster stops listing it. It stays paired with ${thisDevice.lowercase()}, so it still works if you turn it on.", 14f, muted).apply {
-            setPadding(dp(10), dp(4), dp(10), dp(8))
-        })
-        fun forget() {
+        val entry = chosen ?: return
+        sheet.forgetController(this, entry) { unpair ->
             saved.forget(entry.descriptor)
+            PadSetups.forget(this, entry.descriptor)
             toast("Forgot ${entry.name}")
             open(Page.CONTROLLERS)
-        }
-        sheet.option("Forget", danger, close = false) { forget() }
-        if (entry.kind == Kind.GAMEPAD) sheet.item("Forget and unpair", "Opens Android’s Bluetooth settings", color = danger) {
-            forget()
-            runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                .onFailure { toast("Bluetooth settings unavailable.") }
+            if (unpair) bluetoothSettings()
         }
     }
 
@@ -691,42 +680,70 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         sheet.back = when (next) {
             Page.MENU -> null
             Page.TILT, Page.ACTIVE -> { -> open(Page.MOTION) }
-            Page.MOTION, Page.VIBRATION -> { -> open(Page.GAMEPLAY) }
-            Page.SKIN -> { -> open(Page.DISPLAY) }
             Page.LICENSES -> { -> open(Page.HELP) }
             Page.LICENSE -> { -> open(Page.LICENSES) }
-            Page.FORGET -> { -> open(Page.CONTROLLERS) }
+            Page.CONTROLLER -> { -> open(Page.CONTROLLERS) }
+            Page.FORGET, Page.SETUP -> { -> open(Page.CONTROLLER) }
             else -> { -> open(Page.MENU) }
         }
         // License texts are long, so Back goes above them.
         if (next == Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }
         when (next) {
             Page.MENU -> showMenu()
-            Page.GAMEPLAY -> showGameplay()
-            Page.DISPLAY -> showDisplay()
             Page.HELP -> showHelp()
             Page.MOTION -> showMotion()
             Page.TILT -> sheet.control(tiltPage)
             Page.ACTIVE -> sheet.control(activeGroup)
-            Page.VIBRATION -> sheet.control(vibrationPage)
+            Page.VIBRATION -> {
+                // The first page has this switch too.
+                rumble?.isChecked = feedback.options.rumble
+                sheet.control(vibrationPage)
+            }
             Page.SKIN -> showSkin()
             Page.LICENSES -> showLicenses()
             Page.LICENSE -> showLicense()
             Page.CONTROLLERS -> showControllers()
+            Page.CONTROLLER -> showController()
+            Page.CAR -> showCar()
             Page.FORGET -> showForget()
+            Page.SETUP -> chosen?.let { entry ->
+                sheet.setUpController(this, entry, "Back", { open(Page.CONTROLLER) }) { open(Page.CONTROLLER) }
+            }
         }
-        if (next != Page.MENU && next != Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }
+        if (next != Page.MENU && next != Page.LICENSE && next != Page.SETUP) sheet.option("Back", close = false) { sheet.back?.invoke() }
         if (next != Page.VIBRATION) feedback.stop()
         resume()
     }
     open(Page.MENU)
 
+    // Pages that say what's connected change as controllers turn on and off.
+    fun devicesChanged() {
+        val now = connected()
+        if (now == live) return
+        live = now
+        val fresh = if (page == Page.MENU || page == Page.CONTROLLERS)
+            PadSetups.next(this, input.gamepads(), saved.all(), pairedKinds()) else null
+        if (fresh != null) {
+            chosen = fresh
+            open(Page.SETUP)
+        } else if (page == Page.SETUP && chosen?.descriptor !in now) open(Page.CONTROLLER)
+        else if (page == Page.MENU || page == Page.CONTROLLERS || page == Page.CONTROLLER) open(page)
+    }
+    val devices = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = devicesChanged()
+        override fun onInputDeviceRemoved(id: Int) = devicesChanged()
+        override fun onInputDeviceChanged(id: Int) = devicesChanged()
+    }
     val observer = object : DefaultLifecycleObserver {
         override fun onResume(owner: LifecycleOwner) = resume()
         override fun onPause(owner: LifecycleOwner) { wizard?.dismiss(); tilt.stop(); active.stop(); feedback.stop() }
     }
-    sheet.setOnShowListener { lifecycle.addObserver(observer) }
+    sheet.setOnShowListener {
+        lifecycle.addObserver(observer)
+        input.registerInputDeviceListener(devices, null)
+    }
     sheet.setOnDismissListener {
+        input.unregisterInputDeviceListener(devices)
         lifecycle.removeObserver(observer)
         wizard?.dismiss()
         active.stop()

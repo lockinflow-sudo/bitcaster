@@ -28,6 +28,8 @@ internal class GamepadView(
         fun onInputComplete() = Unit
         fun onMenu()
         fun onCast()
+        /** A control was touched while [locked]. */
+        fun onLocked() = Unit
     }
 
     private var stable = Insets.NONE
@@ -40,7 +42,16 @@ internal class GamepadView(
     private val accent get() = player.ink.toLong()
     private var assigned = !remote
 
-    private var guests = emptyList<Player>()
+    /** Who's playing, shown beside the logo on the host. */
+    var lobby: Lobby? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            playerKey?.contentDescription = "Controllers. ${value?.description}"
+            requestLayout()
+            reskin()
+        }
+    private val guests get() = lobby?.guests ?: 0
 
     /** The link monitor on this screen: the display itself on the host, or one a guest shows while the host casts. */
     var monitor: LinkMonitor? = display as? LinkMonitor
@@ -49,13 +60,15 @@ internal class GamepadView(
             reskin()
         }
 
-    fun showGuests(seats: List<String?>) {
-        val badges = guestBadges(seats)
-        if (badges == guests) return
-        guests = badges
-        requestLayout()
-        reskin()
-    }
+    /** A controller plays instead of this screen. Its controls are dimmed and do nothing, but the menu still works. */
+    var locked = false
+        set(value) {
+            if (field == value) return
+            release()
+            field = value
+            update(false)
+            invalidate()
+        }
 
     fun showPlayer(value: Player?) {
         assigned = value != null
@@ -107,7 +120,11 @@ internal class GamepadView(
         }
     }
     private val castKey = View(context).apply {
-        contentDescription = if (casting) "Playing on TV. Play on phone" else "Play on TV"
+        contentDescription = when {
+            monitor?.androidAuto == true -> "Playing on Android Auto. Pause game"
+            casting -> "Playing on TV. Play on phone"
+            else -> "Play on TV"
+        }
         setOnClickListener { listener.onCast() }
     }
 
@@ -156,7 +173,7 @@ internal class GamepadView(
         measureChild(display, geometry.screen)
         measureChild(latch, geometry.menu)
         measureChild(castKey, castArea)
-        playerKey?.let { measureChild(it, geometry.playerArea(guests.size)) }
+        playerKey?.let { measureChild(it, geometry.playerArea(guests)) }
     }
 
     private fun Box.pixels() = Rect((x * density).roundToInt(), (y * density).roundToInt(),
@@ -167,7 +184,7 @@ internal class GamepadView(
         geometry.menu.pixels().let { latch.layout(it.left, it.top, it.right, it.bottom) }
         castArea.pixels().let { castKey.layout(it.left, it.top, it.right, it.bottom) }
         playerKey?.let { key ->
-            geometry.playerArea(guests.size).pixels().let { key.layout(it.left, it.top, it.right, it.bottom) }
+            geometry.playerArea(guests).pixels().let { key.layout(it.left, it.top, it.right, it.bottom) }
         }
         glass = glassCorners(geometry.screen.pixels())
     }
@@ -197,21 +214,10 @@ internal class GamepadView(
         val l = geometry
         with(Circuit(canvas)) {
             board(width / density, height / density, l, corner)
-            bezel(l, player, casting, remote, assigned, guests)
+            bezel(l, player, casting, remote, assigned, lobby)
             monitor?.paintPanel(this, l.screen)
             for (side in 0..1) {
-                val sign = if (side == 0) 1 else -1
-                val key = if (side == 0) l.pad else l.b
-                val lever = if (side == 0) l.select else l.start
-                // From the control, down and across to the lever that sits under it.
-                val bend = lever.y - 12
-                val trace = Path().apply {
-                    moveTo(key.cx, key.cy)
-                    lineTo(key.cx, bend - 8)
-                    lineTo(key.cx + if (lever.cx < key.cx) -8 else 8, bend)
-                    lineTo(lever.cx - 30 * sign, bend)
-                    lineTo(lever.cx - 30 * sign, lever.cy)
-                }
+                val trace = l.lead(side)
                 path(trace, accent and 0x66ffffff, 1.6f)
                 traces[side].setPath(trace, false)
             }
@@ -268,6 +274,7 @@ internal class GamepadView(
                 travel[i] += (target - travel[i]).coerceIn(-step, step)
                 if (travel[i] != target) animate = true
             }
+            if (locked) canvas.saveLayerAlpha(null, 80)
             dpad(l.pad, dx, dy, accent)
             for (i in stickId.indices) {
                 val it = (if (i == 0) l.stick else l.rightStick) ?: continue
@@ -286,6 +293,7 @@ internal class GamepadView(
             l.shoulders.forEachIndexed { i, key -> lever(key, style.shoulders[i], travel[6 + i], accent) }
             lever(l.select, "SELECT", travel[2], accent)
             lever(l.start, "START", travel[3], accent)
+            if (locked) canvas.restore()
             if (l.headerMenu) headerMenu(l, latch.isPressed, accent)
             else lever(l.menu, "", if (latch.isPressed) 1f else 0f, accent)
         }
@@ -311,16 +319,18 @@ internal class GamepadView(
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             val x = event.getX(index) / density
             val y = event.getY(index) / density
-            if (padId == -1 && geometry.pad.contains(x, y)) padId = id
-            if (stickId[0] == -1 && geometry.stick?.contains(x, y) == true) { stickId[0] = id; tick(false) }
-            if (stickId[1] == -1 && geometry.rightStick?.contains(x, y) == true) { stickId[1] = id; tick(true) }
+            if (!locked && padId == -1 && geometry.pad.contains(x, y)) padId = id
+            if (!locked && stickId[0] == -1 && geometry.stick?.contains(x, y) == true) { stickId[0] = id; tick(false) }
+            if (!locked && stickId[1] == -1 && geometry.rightStick?.contains(x, y) == true) { stickId[1] = id; tick(true) }
             if (geometry.menu.contains(x, y)) { latch.performClick(); return true }
-            if (playerKey != null && padId != id && geometry.playerArea(guests.size).contains(x, y)) {
+            if (playerKey != null && padId != id && geometry.playerArea(guests).contains(x, y)) {
                 playerKey.performClick()
                 return true
             }
             if (!remote && padId != id && castArea.contains(x, y)) { castKey.performClick(); return true }
+            if (locked && geometry.controls.any { it.contains(x, y) }) listener.onLocked()
         }
+        if (locked) return true
         if (action == MotionEvent.ACTION_POINTER_UP && id == padId) padId = -1
         if (action == MotionEvent.ACTION_POINTER_UP) releaseStick(stickId.indexOf(id))
         var xDir = 0
@@ -435,7 +445,7 @@ internal class GamepadView(
     }
 
     private fun update(tactile: Boolean) {
-        val input = movement.merge(touch, padId != -1, tiltX, tiltY)
+        val input = if (locked) ActiveInput.idle else movement.merge(touch, padId != -1, tiltX, tiltY)
         val (x, y, buttons) = input
         if (x == dx && y == dy && buttons == held) return
         if (x != dx || y != dy) {
