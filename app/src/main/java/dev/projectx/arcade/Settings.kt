@@ -1,6 +1,7 @@
 package dev.projectx.arcade
 
 import android.content.Intent
+import android.hardware.input.InputManager
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
@@ -17,7 +18,7 @@ private const val LATEST = "https://github.com/lockinflow-sudo/bitcaster/release
 private enum class Page(val title: String) {
     MENU("Settings"), HELP("Help and about"),
     MOTION("Motion"), TILT("Tilt"), ACTIVE("Active Play"), VIBRATION("Vibration"), SKIN("Colour"), LICENSES("Licenses"), LICENSE("License"),
-    CONTROLLERS("Saved controllers"), CAR("Android Auto"), FORGET("Forget")
+    CONTROLLERS("Controllers"), CONTROLLER("Controller"), SETUP("Button layout"), CAR("Android Auto"), FORGET("Forget")
 }
 
 /**
@@ -26,12 +27,15 @@ private enum class Page(val title: String) {
  */
 internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = Feedback(this),
     active: ActiveSensor = ActiveSensor(this), help: (() -> Unit)? = null,
-    storage: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
+    storage: (() -> Unit)? = null, pair: (() -> Unit)? = null, restyle: () -> Unit = {}, done: () -> Unit = {}): Sheet {
     val sheet = Sheet(this, Page.MENU.title)
     var page = Page.MENU
     var license = License.BITCASTER
     val saved = SavedControllers(this)
-    var forgetting: SavedControllers.Entry? = null
+    var chosen: SavedControllers.Entry? = null
+    val input = getSystemService(InputManager::class.java)
+    fun connected() = input.gamepads().map { it.descriptor }.toSet()
+    var live = connected()
     fun stack() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val tiltPage = stack()
     val activeGroup = stack()
@@ -433,7 +437,8 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             if (tilt.available || active.available) add(link(Page.MOTION, "Tilt, Active Play"))
             if (feedback.available) add(link(Page.VIBRATION, "Strength ${feedback.options.intensity}%"))
             add(link(Page.SKIN, Skins.summary))
-            add(link(Page.CONTROLLERS, saved.all().size.let { if (it == 0) "None saved" else "$it saved" }, "Controllers"))
+            add(link(Page.CONTROLLERS, if (live.isNotEmpty()) "${live.size} connected"
+                else saved.all().size.let { if (it == 0) "None saved" else "$it saved" }))
             if (BuildConfig.CAR_AUDIO && android.os.Build.VERSION.SDK_INT >= 35)
                 add(link(Page.CAR, if (carSound == CarSound.PHONE) "Phone sound" else "Car speakers"))
             if (storage != null) add(Tile("Storage", Storage.limit(this@settings).let {
@@ -486,34 +491,30 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
         sheet.addEntry(group)
     }
 
-    fun showControllers() {
-        val all = saved.all()
-        sheet.control(label(if (all.isEmpty()) "Controllers you use in a game appear here, so you can choose them again later."
-            else "Kept on ${thisDevice.lowercase()} only. Tap one to forget it.", 14f, muted).apply {
-            setPadding(dp(10), dp(4), dp(10), dp(8))
-        })
-        for (each in all) sheet.item(each.name, lastUsed(each.used), each.kind.icon, "Forget") {
-            forgetting = each
-            open(Page.FORGET)
-        }
+    fun bluetoothSettings() {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            .onFailure { toast("Bluetooth settings unavailable.") }
+    }
+
+    fun showControllers() = sheet.controllers(this, controllerList(saved.all(), input.gamepads(), pairedKinds()), pair) {
+        chosen = it
+        open(Page.CONTROLLER)
+    }
+
+    fun showController() {
+        val entry = chosen ?: return
+        sheet.controller(this, entry, entry.descriptor in live, saved.all().any { it.descriptor == entry.descriptor },
+            ::bluetoothSettings, { open(Page.SETUP) }) { open(Page.FORGET) }
     }
 
     fun showForget() {
-        val entry = forgetting ?: return
-        sheet.page("Forget ${entry.name}?")
-        sheet.control(label("BitCaster stops listing it. It stays paired with ${thisDevice.lowercase()}, so it still works if you turn it on.", 14f, muted).apply {
-            setPadding(dp(10), dp(4), dp(10), dp(8))
-        })
-        fun forget() {
+        val entry = chosen ?: return
+        sheet.forgetController(this, entry) { unpair ->
             saved.forget(entry.descriptor)
+            PadSetups.forget(this, entry.descriptor)
             toast("Forgot ${entry.name}")
             open(Page.CONTROLLERS)
-        }
-        sheet.option("Forget", danger, close = false) { forget() }
-        if (entry.kind == Kind.GAMEPAD) sheet.item("Forget and unpair", "Opens Android’s Bluetooth settings", color = danger) {
-            forget()
-            runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                .onFailure { toast("Bluetooth settings unavailable.") }
+            if (unpair) bluetoothSettings()
         }
     }
 
@@ -681,7 +682,8 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             Page.TILT, Page.ACTIVE -> { -> open(Page.MOTION) }
             Page.LICENSES -> { -> open(Page.HELP) }
             Page.LICENSE -> { -> open(Page.LICENSES) }
-            Page.FORGET -> { -> open(Page.CONTROLLERS) }
+            Page.CONTROLLER -> { -> open(Page.CONTROLLERS) }
+            Page.FORGET, Page.SETUP -> { -> open(Page.CONTROLLER) }
             else -> { -> open(Page.MENU) }
         }
         // License texts are long, so Back goes above them.
@@ -701,21 +703,47 @@ internal fun ComponentActivity.settings(tilt: TiltSensor, feedback: Feedback = F
             Page.LICENSES -> showLicenses()
             Page.LICENSE -> showLicense()
             Page.CONTROLLERS -> showControllers()
+            Page.CONTROLLER -> showController()
             Page.CAR -> showCar()
             Page.FORGET -> showForget()
+            Page.SETUP -> chosen?.let { entry ->
+                sheet.setUpController(this, entry, "Back", { open(Page.CONTROLLER) }) { open(Page.CONTROLLER) }
+            }
         }
-        if (next != Page.MENU && next != Page.LICENSE) sheet.option("Back", close = false) { sheet.back?.invoke() }
+        if (next != Page.MENU && next != Page.LICENSE && next != Page.SETUP) sheet.option("Back", close = false) { sheet.back?.invoke() }
         if (next != Page.VIBRATION) feedback.stop()
         resume()
     }
     open(Page.MENU)
 
+    // Pages that say what's connected change as controllers turn on and off.
+    fun devicesChanged() {
+        val now = connected()
+        if (now == live) return
+        live = now
+        val fresh = if (page == Page.MENU || page == Page.CONTROLLERS)
+            PadSetups.next(this, input.gamepads(), saved.all(), pairedKinds()) else null
+        if (fresh != null) {
+            chosen = fresh
+            open(Page.SETUP)
+        } else if (page == Page.SETUP && chosen?.descriptor !in now) open(Page.CONTROLLER)
+        else if (page == Page.MENU || page == Page.CONTROLLERS || page == Page.CONTROLLER) open(page)
+    }
+    val devices = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = devicesChanged()
+        override fun onInputDeviceRemoved(id: Int) = devicesChanged()
+        override fun onInputDeviceChanged(id: Int) = devicesChanged()
+    }
     val observer = object : DefaultLifecycleObserver {
         override fun onResume(owner: LifecycleOwner) = resume()
         override fun onPause(owner: LifecycleOwner) { wizard?.dismiss(); tilt.stop(); active.stop(); feedback.stop() }
     }
-    sheet.setOnShowListener { lifecycle.addObserver(observer) }
+    sheet.setOnShowListener {
+        lifecycle.addObserver(observer)
+        input.registerInputDeviceListener(devices, null)
+    }
     sheet.setOnDismissListener {
+        input.unregisterInputDeviceListener(devices)
         lifecycle.removeObserver(observer)
         wizard?.dismiss()
         active.stop()

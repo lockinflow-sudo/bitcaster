@@ -33,13 +33,47 @@ class PlayerInputsTest {
         assertEquals(listOf("1 false 0.5", "1 true -0.25", "0 false 1.0", "1 false 0.0", "1 true 0.0"), log)
     }
 
-    @Test fun hostBadgesKeepPlayerNumbersWhenAControllerLeaves() {
-        assertTrue(guestBadges(listOf("Solo pad")).isEmpty())
-        assertEquals(listOf(Player.P2), guestBadges(listOf(null, "Phone", null, null)))
-        assertEquals(listOf(Player.P2, Player.P3, Player.P4),
-            guestBadges(listOf("Pad", "Pad", "Phone", "USB")))
-        assertEquals(listOf(Player.P2, Player.P4), guestBadges(listOf(null, "Pad", null, "USB")))
-        assertTrue(guestBadges(listOf(null, null, null, null)).isEmpty())
+    @Test fun chosenSeatsCarryOverToTheNextGame() {
+        val players = inputs(4)
+        players.update(pads.take(2))
+        players.place(2, pads[0])
+        val plan = players.plan(4, null)
+        // The next game seats them the same way, even with new IDs, and leaves P1 to the phone.
+        val next = inputs(4)
+        next.follow(plan, next.ports)
+        next.update(pads.take(2).map { it.copy(id = it.id + 20) })
+        assertEquals(listOf(null, "pad2", "pad1", null), next.ports.map { next.pad(it)?.descriptor })
+        // A game with two seats has no P3, so that controller takes an open one.
+        val two = inputs(2)
+        two.follow(plan, two.ports)
+        two.update(pads.take(2))
+        assertEquals(listOf("pad1", "pad2"), two.ports.map { two.pad(it)?.descriptor })
+        // Its seat in bigger games is kept, unless a change here gives it another.
+        two.remove(1)
+        assertEquals(listOf("pad1", null, null, null), two.plan(2, plan).seats.map { it?.descriptor })
+        two.remove(0)
+        assertEquals(PlayerInputs.Plan(listOf(null, null, null, null), setOf("pad1", "pad2")), two.plan(2, plan))
+        val other = inputs(2)
+        other.hold(1, "pad5", "Saved pad")
+        assertEquals(listOf(null, "pad5", "pad1", null), other.plan(2, plan).seats.map { it?.descriptor })
+        // Going from two players to four gives it back.
+        val grown = inputs(4)
+        grown.follow(plan, 0..1)
+        grown.update(pads.take(2))
+        assertEquals(0, grown.port(1))
+        grown.rejoin(plan, 2..3)
+        assertEquals(listOf(null, "pad2", "pad1", null), grown.ports.map { grown.pad(it)?.descriptor })
+    }
+
+    @Test fun aControllerTakenOutStaysOutOfTheNextGame() {
+        val players = inputs(2)
+        players.update(pads.take(1))
+        players.remove(0)
+        val next = inputs(2)
+        next.follow(players.plan(2, null), next.ports)
+        next.update(pads.take(2))
+        assertEquals(-1, next.port(1))
+        assertEquals(0, next.port(2))
     }
 
     @Test fun capacityIsSeparateFromTheNativePortLimit() {
@@ -132,6 +166,22 @@ class PlayerInputsTest {
         assertEquals("0 move 1 0", log.last())
         players.clear()
         assertEquals(listOf("0 key 7 false", "0 move 0 0"), log.takeLast(2))
+    }
+
+    @Test fun aControllerInP1TakesOverUntilItTurnsOff() {
+        val players = inputs(2)
+        assertFalse(players.deviceOff(share = false))
+        players.update(pads.take(1))
+        assertTrue(players.deviceOff(share = false))
+        assertFalse(players.deviceOff(share = true))
+        players.update(emptyList())
+        assertFalse(players.deviceOff(share = false))
+        // It takes over again when it comes back.
+        players.update(pads.take(1))
+        assertTrue(players.deviceOff(share = false))
+        // A controller in P2 leaves P1 to the touchscreen.
+        players.place(1, pads[0])
+        assertFalse(players.deviceOff(share = false))
     }
 
     @Test fun aNewDeviceTakesTheSeatThatWasTapped() {

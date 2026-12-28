@@ -13,7 +13,7 @@ Use a phone running Android 15 or later and a compatible Android Auto head unit 
 
 On a gamepad, press **Select** and **Start** together (**−** and **+** on some) to open the menu on the dashboard instead. A Guide or PS button may work too, but Android often keeps Home for itself. Move with the d-pad or left stick. The menu says which buttons choose and go back. Tap **Open menu here** on the phone for the full menu.
 
-With a gamepad connected and BitCaster open on the phone, you can also pick games on the dashboard. Press **A** (✕ on PlayStation) or **Start** on the start screen, or choose **Change game** in the gamepad's menu. Games are listed by when you last played them, and continue where you left off. **L1** and **R1** switch systems. Changing games saves the current one first. Controllers don't tell Android whether **A** is the bottom or right button, so BitCaster learns it from the button you press here.
+With a gamepad connected and BitCaster open on the phone, you can also pick games on the dashboard. Press **A** (✕ on PlayStation) or **Start** on the start screen, or choose **Change game** in the gamepad's menu. Games are listed by when you last played them, and continue where you left off. Left and right, or **L1** and **R1**, turn the same carousel of systems as in the library, with only the systems you have games for. Changing games saves the current one first. Controllers don't tell Android whether **A** is the bottom or right button, so BitCaster learns it from the button you press here.
 
 If you leave BitCaster on the phone or its screen turns off during a game, the game pauses and saves. Open BitCaster on the phone again, or choose **Resume** or **Exit to games** on the dashboard.
 
@@ -41,21 +41,24 @@ For a two-player test, choose **Gamepad only** on the second phone. Compare how 
 
 Open **Pause → Controllers**, or tap the player number in the top bar (except on Game Boy and Game Boy Advance). Each player is a seat, with an icon and the name of what controls it. NES, SNES and PlayStation have two seats, or four on NES with the Four Score. Game Boy, Game Boy Color and Game Boy Advance have one.
 
-The phone always controls P1. A gamepad in P1 shares it with the touchscreen, so you can play alone with a controller. A gamepad that connects outside this menu takes the first open seat, starting with P1. A phone used as a controller takes the first open seat from P2.
+The phone plays as P1 until a controller takes that seat. The phone’s touch, tilt and Active Play controls then turn off and dim, but its menu still works. They come back when the controller turns off. To use both at once, tap P1’s seat and turn on **Use the touchscreen too**. A gamepad that connects outside this menu takes the first open seat, starting with P1. A phone used as a controller takes the first open seat from P2.
 
 - **Pair a controller** — Put it in pairing mode, tap the seat you want, then **Pair a new controller**. Allow **Nearby devices** if prompted, and choose it in Android’s picker. It takes the seat you tapped. The picker lists likely controllers only. If yours is missing, choose **Show all Bluetooth devices**.
-- **Saved controllers** — Controllers you’ve used are listed when you tap a seat. Choose one, then turn it on, and it takes that seat. To forget one, tap a seat, then **Manage saved controllers**, or open **Settings → Controllers** in the library. The list stays on your device.
+- **Saved controllers** — Controllers you’ve used are listed when you tap a seat. Choose one, then turn it on, and it takes that seat. The list stays on your device.
+- **See, test or forget controllers** — **Settings → Controllers** shows which controllers are connected and pairs new ones. Tap a connected gamepad to light up its buttons as you press them, or any saved controller to forget it. BitCaster can’t connect a gamepad itself. Turn the gamepad on and it reconnects. In a game, tap a seat, then **Test buttons**, or **Change controller → Test or forget controllers**.
+- **See who’s connected** — The library’s top bar and the Android Auto start screen show each player’s number beside what they’re using: a gamepad, or a phone or tablet used as a controller. This phone is P1 until a gamepad takes over. The order is the one a new game would use, including any seats you chose. Many games only have two seats, or one.
+- **Set up the buttons** — The first time a gamepad connects, choose whether its buttons are laid out like Nintendo’s, Xbox’s or PlayStation’s, then press each one BitCaster asks for. Menus then show the right letters, and games get the right buttons even from a gamepad that sends them in another order. Change it any time: **Settings → Controllers**, tap the gamepad, then **Button layout**. Forgetting a gamepad clears its layout.
 - **Move or swap** — Tap a seat, then a connected controller, or press a button on the controller you want. If both already have seats, they swap.
-- **Pause** — Press **Select** and **Start** together (**−** and **+** on some). Home may go to Android instead.
+- **Pause** — Press **Select** and **Start** together (**−** and **+** on some). A snapshot button, as on Nintendo-style gamepads, may also open and close the menu. Home may go to Android instead.
 - **Left stick** — Many PlayStation games only read the d-pad, so a gamepad's left stick works as both there. If a game that uses the stick feels too sensitive, open **Pause → Game options** and turn off **Left stick as d-pad**. The choice is saved for each game.
 - **Remove or disconnect** — Tap a connected seat. **Remove from game** keeps the controller connected but out of the game until you choose it again. **Disconnect controller** opens Android’s Bluetooth settings. A phone used as a controller disconnects at once.
 - **Three or four players** — Choose **Use 3–4 players** for a compatible NES game. Choose **Use two players** to turn the adapter off.
 
 Android’s picker needs Location services turned on, but the standard build doesn’t request location or internet access. If the picker is unavailable, use the **Bluetooth settings** fallback. Controllers already paired with Android work without granting Nearby devices access.
 
-The host’s top bar shows connected players next to P1. The badges stay visible between turns. The game decides whose turn it is.
+The bar above the game, on the phone too while you play on a TV or Android Auto, shows each player’s number and what they’re using. It stays visible between turns. The game decides whose turn it is.
 
-Resume and select the multiplayer mode inside the game. Some games check for the adapter at startup. Save your progress before restarting. Seats last for the current game session, including when you move to a TV. Check the seats after reconnecting identical controllers.
+Resume and select the multiplayer mode inside the game. Some games check for the adapter at startup. Save your progress before restarting. Seats you choose carry over to the next game, and last until BitCaster closes. A game with fewer seats puts P3 or P4 in an open one, and they get their seat back in the next four-player game. BitCaster also remembers **Use 3–4 players** for each game until it closes. Check the seats after reconnecting identical controllers.
 
 SNES, PlayStation and PlayStation 2 support two players. The controller phone switches to landscape and shows the matching face and shoulder buttons. On PlayStation and PlayStation 2, its on-screen sticks work too when both phones run this version. Game Boy, Game Boy Advance and PSP use one controller port. Link cable and PSP wireless play aren’t supported.
 

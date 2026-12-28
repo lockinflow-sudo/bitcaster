@@ -108,7 +108,9 @@ class CarScreenActivity : ComponentActivity() {
 
     private fun showController() {
         val pad = getSystemService(InputManager::class.java).gamepads().firstOrNull()
-        welcome?.controller(pad?.let { if (InputDevice.getDevice(it.id).sony) "✕" else "A" })
+        welcome?.controllers(pad?.let {
+            PadSetups.get(this, it.descriptor)?.menuKeys?.chooseName ?: if (InputDevice.getDevice(it.id).sony) "✕" else "A"
+        }, lobby())
     }
 
     private var games: Sheet? = null
@@ -118,12 +120,14 @@ class CarScreenActivity : ComponentActivity() {
     fun gamepad(event: KeyEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_GAMEPAD) && !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false
         games?.let { if (it.isShowing) return it.gamepad(event) }
-        when (event.keyCode) {
+        val setup = event.device?.let { PadSetups.get(this, it.descriptor) }
+        when (padPosition(event.device, event.keyCode)) {
             // The screen asks for A, which is either of these. Unused, Android would turn B into Back and close
             // BitCaster on the phone.
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_START ->
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
-                    !(event.device.sony && event.keyCode == KeyEvent.KEYCODE_BUTTON_B)) {
+                    (event.keyCode == KeyEvent.KEYCODE_BUTTON_START || if (setup != null) event.keyCode == setup.menuKeys.choose
+                        else !(event.device.sony && event.keyCode == KeyEvent.KEYCODE_BUTTON_B))) {
                     if (event.keyCode != KeyEvent.KEYCODE_BUTTON_START) learnA(event.device, event.keyCode)
                     showGames(menuKeys(event.device))
                 }
@@ -162,26 +166,27 @@ class CarScreenActivity : ComponentActivity() {
     }
 }
 
-/** Games on the dashboard for a controller, last played first. L1 and R1 step through the systems. */
+/** Games on the dashboard for a controller, last played first. Left and right turn the library's carousel of systems. */
 internal fun carGames(owner: Activity, title: String, games: List<LibraryGame>, keys: MenuKeys, tip: String? = null,
     play: (LibraryGame) -> Unit): Sheet {
     val systems = games.systems()
-    val switch = if (systems.size > 2) "L1 R1 System  ·  " else ""
-    var index = 0
-    val hint = "$switch${keys.chooseName} Play  ·  ${keys.backName} Back"
+    val several = systems.size > 2
+    val hint = "${if (several) "◀ ▶ System  ·  " else ""}${keys.chooseName} Play  ·  ${keys.backName} Back"
     return Sheet(owner, title, listOfNotNull(hint, tip).joinToString("\n")).apply {
-        fun render() {
-            val system = systems[index]
-            page(if (system == null) title else "$title · ${system.label}")
+        fun render(system: Console?) {
+            page(title)
             for (game in games) if (system == null || game.console == system)
                 item(game.name, game.details + if (game.saved) " · Continue" else "", close = true) { play(game) }
         }
-        render()
-        if (systems.size > 2) onShoulder = { step ->
-            index = Math.floorMod(index + step, systems.size)
-            render()
-            selectFirst()
+        if (several) {
+            val carousel = SystemCarousel(owner, systems) {
+                render(it)
+                selectFirst()
+            }
+            header(carousel, owner.dp((owner.resources.configuration.screenHeightDp / 5).coerceIn(82, 140)))
+            onShoulder = carousel::shift
         }
+        render(null)
     }
 }
 

@@ -3,6 +3,7 @@ package dev.projectx.arcade
 import android.content.Context
 import android.hardware.input.InputManager
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.KeyEvent.*
 import android.view.MotionEvent
 import java.util.regex.Pattern
@@ -35,6 +36,7 @@ internal fun menuKeys(sony: Boolean, learned: Boolean?) = when {
 internal val InputDevice?.sony get() = this?.vendorId == SONY
 
 internal fun Context.menuKeys(device: InputDevice?): MenuKeys {
+    if (device != null) PadSetups.get(this, device.descriptor)?.let { return it.menuKeys }
     val prefs = getSharedPreferences("padLabels", Context.MODE_PRIVATE)
     val name = device?.descriptor
     return menuKeys(device.sony, if (name != null && prefs.contains(name)) prefs.getBoolean(name, false) else null)
@@ -42,10 +44,18 @@ internal fun Context.menuKeys(device: InputDevice?): MenuKeys {
 
 /** Someone was asked to press A, and pressed [key]. */
 internal fun Context.learnA(device: InputDevice?, key: Int) {
-    if (device == null || device.sony) return
+    if (device == null || device.sony || PadSetups.get(this, device.descriptor) != null) return
     getSharedPreferences("padLabels", Context.MODE_PRIVATE).edit()
         .putBoolean(device.descriptor, key == KEYCODE_BUTTON_B).apply()
 }
+
+/** The snapshot button on some Nintendo-style gamepads. Android has no name for it, only the number it sends. */
+private const val SNAPSHOT = 319
+
+internal fun snapshot(code: Int, scan: Int) = code == KEYCODE_UNKNOWN && scan == SNAPSHOT
+
+/** One button that opens or closes the menu: Home, where Android passes it on, or the snapshot button. */
+internal val KeyEvent.menuButton get() = keyCode == KEYCODE_BUTTON_MODE || snapshot(keyCode, scanCode)
 
 /** Select and Start together open the menu on any controller. Android keeps Home on some of them for itself. */
 internal class MenuCombo {

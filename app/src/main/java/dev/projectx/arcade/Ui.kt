@@ -18,6 +18,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
@@ -92,7 +93,7 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
         })
     }
     private val scroll = ScrollView(owner)
-    private val onDashboard = owner is CarScreenActivity || (owner as? GameActivity)?.car == true
+    internal val onDashboard = owner is CarScreenActivity || (owner as? GameActivity)?.car == true
     private var fixed = 0
     private val upOnBack = object : androidx.activity.OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { back?.invoke() }
@@ -106,9 +107,9 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
             setDimAmount(.6f)
         }
         setCanceledOnTouchOutside(true)
-        setOnKeyListener { _, code, event ->
+        setOnKeyListener { _, _, event ->
             if (onDashboard && gamepad(event)) true
-            else if (code == KeyEvent.KEYCODE_BUTTON_MODE) {
+            else if (event.menuButton) {
                 if (event.action == KeyEvent.ACTION_UP) cancel()
                 true
             } else false
@@ -133,12 +134,29 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
             upOnBack.isEnabled = value != null
         }
 
+    /** Gets everything one controller sends, so its buttons don't also work the sheet. Gone when the page changes. */
+    var test: ControllerTest? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent) = test?.key(event) == true || super.dispatchKeyEvent(event)
+
     /** Replaces everything below the title, for a sheet that moves between pages. */
     fun page(title: String) {
+        test = null
         heading.text = title
         column.removeViews(fixed, column.childCount - fixed)
         scroll.scrollTo(0, 0)
     }
+
+    /** Stays above the page as it changes. A controller moves past it to the buttons below. */
+    fun header(view: View, height: Int) {
+        column.addView(view, fixed++, LinearLayout.LayoutParams(MATCH_PARENT, height).apply { bottomMargin = owner.dp(3) })
+        passed = view
+        // The first page is the longest. Shorter ones keep its height, so this doesn't move.
+        view.doOnLayout {
+            column.minimumHeight = minOf(column.height, scroll.height - scroll.paddingTop - scroll.paddingBottom)
+        }
+    }
+    private var passed: View? = null
 
     fun control(view: View) { column.addView(view, MATCH_PARENT, WRAP_CONTENT) }
 
@@ -157,7 +175,7 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
 
     /** A button with a second line, an optional icon and an optional mark on the right, such as ✓. */
     fun item(name: String, detail: String?, icon: Int = 0, mark: String? = null, color: Int = Color.WHITE,
-        close: Boolean = false, action: () -> Unit) {
+        close: Boolean = false, detailColor: Int = muted, action: () -> Unit) {
         val row = LinearLayout(owner).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = owner.dp(52)
@@ -170,10 +188,11 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
             addView(LinearLayout(owner).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(owner.label(name, 16f, color, true).apply { maxLines = 2 })
-                if (detail != null) addView(owner.label(detail, 13f, muted).apply { maxLines = 2 })
+                if (detail != null) addView(owner.label(detail, 13f, detailColor).apply { maxLines = 2 })
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            if (mark != null) addView(owner.label(mark, 16f, mint, true).apply { setPadding(owner.dp(8), 0, 0, 0) })
-            contentDescription = listOfNotNull(name, detail, mark?.let { if (it == "✓") "Selected" else it }).joinToString(". ")
+            if (mark != null) addView(owner.label(mark, 16f, if (mark == "›") muted else mint, true).apply { setPadding(owner.dp(8), 0, 0, 0) })
+            contentDescription = listOfNotNull(name, detail?.removePrefix("●  "),
+                mark?.takeIf { it != "›" }?.let { if (it == "✓") "Selected" else it }).joinToString(". ")
             tap { if (close) dismiss(); action() }
         }
         column.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = owner.dp(5) })
@@ -312,8 +331,8 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> if (down) move(0, -1)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (down) move(0, 1)
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) move(-1, 0)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) move(1, 0)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) sideways(-1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) sideways(1)
             keys.choose, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (press) {
                 val buttons = targets()
                 if (selected in buttons.indices) buttons[selected].performClick()
@@ -326,14 +345,15 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
             }
             keys.back -> if (press) back?.invoke() ?: cancel()
             // The menu opened when this key was let go, so it closes the same way.
-            KeyEvent.KEYCODE_BUTTON_MODE -> if (event.action == KeyEvent.ACTION_UP) cancel()
-            else -> return false
+            else -> if (!event.menuButton) return false else if (event.action == KeyEvent.ACTION_UP) cancel()
         }
         return true
     }
 
-    /** L1 and R1, for a menu with more than one list. */
+    /** L1 and R1, and left and right, for a menu with more than one list. */
     var onShoulder: ((Int) -> Unit)? = null
+
+    private fun sideways(step: Int) { onShoulder?.invoke(step) ?: move(step, 0) }
 
     private var stickX = 0
     private var stickY = 0
@@ -346,16 +366,16 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
         if (x == stickX && y == stickY) return true
         stickX = x
         stickY = y
-        if (y != 0) move(0, y) else if (x != 0) move(x, 0)
+        if (y != 0) move(0, y) else if (x != 0) sideways(x)
         return true
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent) =
-        onDashboard && gamepad(event) || super.dispatchGenericMotionEvent(event)
+        test?.move(event) == true || onDashboard && gamepad(event) || super.dispatchGenericMotionEvent(event)
 
     private fun targets(): List<View> = buildList {
         fun visit(view: View) {
-            if (view.visibility != View.VISIBLE) return
+            if (view.visibility != View.VISIBLE || view === passed) return
             if (view.hasOnClickListeners() && view.isEnabled) add(view)
             else if (view is android.view.ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i))
         }
@@ -387,6 +407,8 @@ internal class Sheet(private val owner: Activity, title: String, detail: String?
             setStroke(owner.dp(3), Color.WHITE)
         }
         button.requestRectangleOnScreen(android.graphics.Rect(0, 0, button.width, button.height))
+        // Nothing above the first button can be chosen, so show it whenever there's room.
+        if (selected == 0 && button.bottom <= scroll.height) scroll.smoothScrollTo(0, 0)
     }
 
     override fun show() {

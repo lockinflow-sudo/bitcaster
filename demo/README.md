@@ -1,10 +1,10 @@
 # Robot Hop
 
-Robot Hop is a test game made for BitCaster. The NES edition has a scrolling course for one or two players. The Game Boy Color edition keeps the original single-screen challenge for one player.
+Robot Hop is a test game made for BitCaster. The NES edition has a scrolling course with power-ups for one to four players. The Game Boy Color edition keeps the original single-screen challenge for one player.
 
 **Download:** [NES version](https://raw.githubusercontent.com/lockinflow-sudo/bitcaster/main/demo/Robot%20Hop.nes) · [Game Boy Color version](https://raw.githubusercontent.com/lockinflow-sudo/bitcaster/main/demo/Robot%20Hop.gbc)
 
-If you already have the original NES demo, rename the new file to `Robot_Hop_Relay_Ridge.nes` before importing. This gives the new game separate saves and keeps old snapshots out of the new level.
+If you already have an older NES version, rename the new file to `Robot_Hop_4P.nes` before importing. This gives it separate saves. A save from an older version won't work in this one.
 
 Then tap **+ Add** in BitCaster and pick the file from your downloads.
 
@@ -12,13 +12,26 @@ In the GitHub app, use the links above. The app can't download files from the fi
 
 ## Relay Ridge on NES
 
-![Two robots jumping over crates and a patrol bot on Relay Ridge](../docs/images/relay-ridge.png)
+![Four robots on Relay Ridge, two of them with power-ups over their heads](../docs/images/relay-ridge.png)
 
-Play solo or invite a second player. Put your gamepad in pairing mode, open **Pause → Controllers**, tap **P2**, then **Pair a new controller** and select it in the Android picker. You can also use another phone as the gamepad. Resume and press A on that controller to join. Leave Four Score off. P1 starts purple and P2 starts yellow.
+Play solo or with up to three friends. Put your gamepad in pairing mode, open **Pause → Controllers**, tap **P2**, then **Pair a new controller** and select it in the Android picker. You can also use another phone as the gamepad. Resume and press A on that controller to join.
 
-The input rows at the top light up separately. Try walking in opposite directions and jumping at different times. Either robot can lead the camera. A robot that falls behind gets a lift back into view.
+For three or four players, choose **Use 3–4 players** in **Controllers** first, then fill the P3 and P4 seats. Until then, the game shows **OFF** next to P3 and P4. The robots start in BitCaster's player colors: P1 mint, P2 coral, P3 yellow and P4 purple. Players can join in any order, at any time.
 
-Jump over crates, collect gems and land on patrol bots to bounce. A side hit knocks you back and makes you briefly invincible. Both robots share a score. Reach the checkered flag with either robot to clear the level. Press **Start** to play again.
+The input rows at the top light up separately. Try walking in opposite directions and jumping at different times. Any robot can lead the camera. A robot that falls behind gets a lift back into view.
+
+Jump over crates, collect gems and land on patrol bots to bounce. A side hit knocks you back and makes you briefly invincible. Everyone shares one score. Reach the checkered flag with any robot to clear the level. Press **Start** to play again.
+
+### Power-ups
+
+Jump into a floating ball to use it. It lasts ten seconds, and its symbol stays over your robot's head, blinking when it's about to run out. A patrol bot's hit takes it away, unless it's a star. Each ball works once, for whoever gets there first.
+
+| Ball | What it does |
+| --- | --- |
+| Star (yellow) | Patrol bots can't hurt you. Touch one to smash it |
+| Spring (mint) | Jump higher, up to the gems in the sky |
+| Bolt (coral) | Walk and run faster |
+| Magnet (purple) | Pulls in nearby gems at any height |
 
 ## Controls
 

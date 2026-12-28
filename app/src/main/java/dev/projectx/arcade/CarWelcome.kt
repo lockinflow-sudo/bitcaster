@@ -58,7 +58,7 @@ internal class CarWelcome(context: Context) : ViewGroup(context) {
     private val phone = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
         ?.takeIf { it.isNotBlank() } ?: Build.MODEL
     private val monitor = LinkMonitor(context, Player.P1, "Choose a game on your phone", phone, 0L,
-        androidAuto = true, status = "Phone connected")
+        androidAuto = true, status = Lobby(context.thisKind).status)
     private val painter = Circuit()
     private var shell: Bitmap? = null
     private var layout: PadLayout? = null
@@ -87,12 +87,16 @@ internal class CarWelcome(context: Context) : ViewGroup(context) {
         }
     }
 
-    /** With a controller connected, the button that lists the games here. */
-    fun controller(key: String?) {
+    private var lobby = Lobby(context.thisKind)
+
+    /** The button that lists the games here, with a controller connected, and each player's controller. */
+    fun controllers(key: String?, lobby: Lobby) {
         val title = if (key == null) "Choose a game on your phone" else "Press $key to choose a game"
-        if (title == monitor.title) return
+        if (title == monitor.title && lobby == this.lobby) return
+        this.lobby = lobby
         monitor.title = title
-        contentDescription = "$title. $phone connected"
+        monitor.status = lobby.status
+        contentDescription = "$title. $phone connected. ${lobby.description}"
         shell = null
         requestLayout()
     }
@@ -139,7 +143,7 @@ internal class CarWelcome(context: Context) : ViewGroup(context) {
             canvas.scale(unit, unit)
             with(Circuit(canvas)) {
                 board(w, h, l)
-                bezel(l, Player.P1, casting = true)
+                bezel(l, Player.P1, casting = true, lobby = lobby)
                 monitor.paintPanel(this, l.screen)
                 for (side in 0..1) path(l.lead(side), ink and 0x66ffffff, 1.6f)
                 sockets(l)

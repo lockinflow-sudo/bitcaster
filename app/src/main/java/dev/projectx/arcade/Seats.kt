@@ -9,8 +9,12 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.os.Build
 import android.text.format.DateUtils
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -23,10 +27,16 @@ import org.json.JSONObject
 
 /** What a seat's device looks like. A phone running BitCaster as a controller is a gamepad to Android. */
 internal enum class Kind(val icon: Int) {
-    GAMEPAD(R.drawable.seat_gamepad), PHONE(R.drawable.seat_phone), TABLET(R.drawable.seat_tablet)
+    GAMEPAD(R.drawable.seat_gamepad), PHONE(R.drawable.seat_phone), TABLET(R.drawable.seat_phone)
 }
 
-internal val Context.isTablet get() = resources.configuration.smallestScreenWidthDp >= 600
+/** Measures this device's own screen. On Android Auto, a context's resources describe the dashboard. */
+@Suppress("DEPRECATION")
+internal val Context.isTablet: Boolean get() {
+    val size = DisplayMetrics()
+    getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(size)
+    return minOf(size.widthPixels, size.heightPixels) / size.density >= 600
+}
 internal val Context.thisDevice get() = if (isTablet) "This tablet" else "This phone"
 internal val Context.thisKind get() = if (isTablet) Kind.TABLET else Kind.PHONE
 
@@ -90,6 +100,57 @@ internal class SavedControllers(context: Context) {
 
     companion object {
         const val MAX = 12
+    }
+}
+
+/** Lets P1 use this device's touch and motion controls along with a controller. Otherwise the controller takes over. */
+internal var Context.shareP1: Boolean
+    get() = getSharedPreferences("controllers", Context.MODE_PRIVATE).getBoolean("shareP1", false)
+    set(value) { getSharedPreferences("controllers", Context.MODE_PRIVATE).edit().putBoolean("shareP1", value).apply() }
+
+/** Seats the player chose, kept from game to game until BitCaster closes. */
+internal object Seating {
+    var plan: PlayerInputs.Plan? = null
+    /** Games being played with the Four Score, by path. */
+    val fourScore = mutableSetOf<String>()
+}
+
+/** Who's ready to play: the controller in each seat, and this device as P1, or null while a controller takes over. */
+internal data class Lobby(val me: Kind?, val seats: List<SavedControllers.Entry?> = emptyList()) {
+    /** Players besides P1. */
+    val guests get() = seats.drop(1).count { it != null }
+
+    /** Such as "Phone + 2 controllers", counting phones and tablets used as controllers. */
+    val status: String get() {
+        val kinds = seats.mapNotNull { it?.kind } + listOfNotNull(me)
+        fun count(kind: Kind, name: String) = when (val n = kinds.count { it == kind }) {
+            0 -> null
+            1 -> if (kind == Kind.GAMEPAD) "1 $name" else name
+            else -> "$n ${name}s"
+        }
+        val parts = listOfNotNull(count(Kind.PHONE, "phone"), count(Kind.TABLET, "tablet"), count(Kind.GAMEPAD, "controller"))
+        return (parts.joinToString(" + ") + if (parts.size == 1) " connected" else "").replaceFirstChar { it.uppercase() }
+    }
+
+    val description get() = Player.entries.filter { it == Player.P1 || seats.getOrNull(it.ordinal) != null }
+        .joinToString(". ") { player ->
+            "Player ${player.ordinal + 1}" + seats.getOrNull(player.ordinal)?.let { ", ${it.name} connected" }.orEmpty()
+        }
+}
+
+/** Seats [pads] the way a new game with four players would, following [plan]. */
+internal fun lobby(me: Kind, share: Boolean, pads: List<PlayerInputs.Pad>, plan: PlayerInputs.Plan? = null, entry: (PlayerInputs.Pad) -> SavedControllers.Entry) =
+    PlayerInputs(Player.entries.size, { _, _, _ -> }, { _, _, _ -> }).run {
+        plan?.let { follow(it, ports) }
+        update(pads.distinctBy { it.descriptor }, 1..Player.entries.lastIndex) { entry(it).kind != Kind.GAMEPAD }
+        Lobby(me.takeUnless { deviceOff(share) }, ports.map { port -> pad(port)?.let(entry) })
+    }
+
+internal fun Context.lobby(): Lobby {
+    val kinds = pairedKinds()
+    val saved = SavedControllers(this).all()
+    return lobby(thisKind, shareP1, getSystemService(InputManager::class.java).gamepads(), Seating.plan) {
+        controllerList(saved, listOf(it), kinds).connected.single()
     }
 }
 

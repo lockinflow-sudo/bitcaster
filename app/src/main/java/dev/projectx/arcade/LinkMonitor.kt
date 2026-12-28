@@ -15,8 +15,10 @@ internal class LinkMonitor(
     private val session: Long, val androidAuto: Boolean = false,
     private val wifi: Boolean = false,
     /** Shown with the BitCaster mark while no game is running, in place of the player and the clock. */
-    private val status: String? = null,
+    status: String? = null,
 ) : View(context) {
+    var status = status
+        set(value) { field = value; invalidate() }
     private val pulse = Path()
     private val painter = Circuit()
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -93,7 +95,7 @@ internal class LinkMonitor(
             brush.alpha = 255
             brush.strokeWidth = 1.45f
             canvas.drawPath(pulse, brush)
-            label(status ?: stamp, w / 2, h * .93f, 7f, pc, true)
+            fit(status ?: stamp, w / 2, h * .93f, 7f, 5f, pc, true, w - 18)
 
         }
         // Input redraws early. Replace the pending tick, or each press would add another one.

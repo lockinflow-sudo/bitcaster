@@ -8,6 +8,22 @@ BLOCKS = [(14, 4, 2), (28, 4, 4), (40, 2, 2), (42, 4, 4), (56, 4, 2),
 BOTS = [22, 36, 51, 64, 82, 96, 113, 126, 144, 156, 176]
 GEMS = [9, 15, 25, 30, 42, 44, 49, 58, 69, 75, 85, 90, 101, 106, 114, 120,
         133, 137, 150, 158, 162, 169, 181]
+# High above the course, for a robot with a spring: column, pixel row.
+SKY_GEMS = [(36, 96), (38, 92), (96, 96), (98, 92), (155, 96), (157, 92)]
+STAR, SPRING, BOLT, MAGNET = 1, 2, 3, 4
+POWERS = [(19, BOLT), (34, SPRING), (54, STAR), (66, MAGNET), (80, BOLT), (94, SPRING),
+          (111, STAR), (124, MAGNET), (142, BOLT), (153, SPRING), (166, STAR)]
+ICONS = """
+...##...  ...##...  ....###.  ##....##
+...##...  ..####..  ...###..  ##....##
+########  .##..##.  ..###...  ........
+.######.  ##.##.##  .######.  ##....##
+..####..  ..####..  ...###..  ##....##
+.######.  .##..##.  ..###...  ###..###
+.##..##.  ##....##  .##.....  .######.
+##....##  ........  .#......  ..####..
+""".split()
+SMALL = {'S': '7 4 7 1 7', 'E': '7 4 6 4 7', 'L': '4 4 4 4 7', 'T': '7 2 2 2 2', 'A': '7 5 7 5 5'}  # 3x5
 DRONE = """
 ...33......33...
 ....33....33....
@@ -44,18 +60,31 @@ def draw(font, glyph, planes, rows, sprites, out, chars):
     def text(s, ink=1):
         return [0 if c == ' ' else tile(glyph(c, ink)) for c in s]
 
+    def small(s, ink):
+        """Three narrow letters in two tiles."""
+        px = [[0]*16 for _ in range(8)]
+        for i, c in enumerate(s):
+            for y, bits in enumerate(SMALL[c].split()):
+                for x in range(3):
+                    px[y+1][2+i*4+x] = ink if int(bits) >> (2-x) & 1 else 0
+        return [tile([r[x:x+8] for r in px]) for x in (0, 8)]
+
     heights = [24] * WIDTH
     for start, length, height in BLOCKS:
         heights[start:start+length] = [24-height] * length
     out('floor', [(h-2)*8 for h in heights])
     out('bots', BOTS)
-    out('gems', GEMS)
-    out('gem_y', [(heights[x]-3)*8 for x in GEMS])
-    out('join', text('P2 PRESS A TO JOIN'))
-    out('win', text('CLEAR  START AGAIN'))
-    out('p1', text('P1 ' + ' '*15))
-    out('p2', text('P2 ' + ' '*15))
-    out('keys_row', text('<>^v SEL STA BA', 2))
+    out('gems', GEMS + [x for x, _ in SKY_GEMS])
+    out('gem_y', [(heights[x]-3)*8 for x in GEMS] + [y for _, y in SKY_GEMS])
+    out('powers', [x for x, _ in POWERS])
+    out('power_kind', [kind for _, kind in POWERS])
+    out('power_y', [(heights[x]-7)*8 for x, _ in POWERS])
+    # The status area holds two panels of 14 tiles on each of two rows.
+    for name, message in [('panels', ''), ('join', 'PRESS A'), ('off', 'OFF')]:
+        out(name, [t for p in '1234' for t in text(f'P{p} {message}'.ljust(14))])
+    out('win', text('CLEAR  START AGAIN'.center(28)))
+    for name, ink in [('keys_dim', 2), ('keys_lit', 3)]:
+        out(name, text('<>^v', ink) + small('SEL', ink) + small('STA', ink) + text('BA', ink))
 
     board = [[0]*WIDTH for _ in range(30)]
     for col in range(WIDTH):
@@ -103,7 +132,6 @@ def draw(font, glyph, planes, rows, sprites, out, chars):
             board[row][col] = tile([[1 if (x//4+y//4)%2 else 3 for x in range(8)] for y in range(8)])
     # The fixed status area ends in a solid line for the sprite-zero scroll split.
     board[1][2:30] = text('ROBOT HOP SCORE 000 BEST 000')
-    board[2][2:4] = text('P1')
     board[5] = [tile([[0]*8]*5+[[2]*8,[1]*8,[2]*8])] * WIDTH
     # One palette selector per 16x16 block. Only the crate row varies by screen.
     attrs = [[0]*64 for _ in range(WIDTH//32)]
@@ -120,8 +148,21 @@ def draw(font, glyph, planes, rows, sprites, out, chars):
     sprites += bytes(48)  # Align the drone to a four-tile boundary.
     for y in (0,8):
         for x in (0,8):
-            sprites += planes([r[x:x+8] for r in rows(DRONE)[y:y+8]], True)
+            # Dark with a coral edge, so it isn't mistaken for P2.
+            sprites += planes([[(0, 3, 2, 1)[i] for i in r[x:x+8]] for r in rows(DRONE)[y:y+8]], True)
     sprites += bytes([128])+bytes(15)
+    sprites += bytes(48)
+    icons = [[[2 if c == '#' else 0 for c in row] for row in ICONS[i::4]] for i in range(4)]
+    for icon in icons:
+        ball = [[0 if (r := (x-7.5)**2 + (y-7.5)**2) > 64 else 3 if r > 46 else 1 for x in range(16)] for y in range(16)]
+        for y in range(8):
+            for x in range(8):
+                ball[y+4][x+4] = icon[y][x] or ball[y+4][x+4]
+        for y in (0,8):
+            for x in (0,8):
+                sprites += planes([r[x:x+8] for r in ball[y:y+8]], True)
+    for icon in icons:
+        sprites += planes(icon, True)
     assert len(tiles) <= 256, len(tiles)
     out('tiles', b''.join(tiles).ljust(4096,b'\0') + sprites.ljust(4096,b'\0'))
     print(f'NES course: {len(tiles)} tiles')
