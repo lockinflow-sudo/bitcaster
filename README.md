@@ -2,13 +2,15 @@
 
 # BitCaster
 
-**Bring your own ROMs. Play them on your Android device, or cast to a TV and use the device as the controller.**
+**Bring your own ROMs. Play them on your Android device, or put the game on a TV or your parked car's screen and use the device as the controller.**
 
 **[See what it does](https://lockinflow-sudo.github.io/bitcaster/)**
 
 ![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
 
 BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStation, PlayStation 2 and PSP games. You can use touch, a Bluetooth controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
+
+**New in [0.4.0](https://github.com/lockinflow-sudo/bitcaster/releases/tag/v0.4.0):** [Android Auto](#play-in-a-parked-car), [joining a friend's game with a QR code](#play-together), setup for any Bluetooth controller, shorter menus, and four-player [Robot Hop](demo/README.md).
 
 > BitCaster is an early project. It runs on Android phones and tablets, but we've only [tested a few devices](#tested-devices). [Tell us how it runs on yours](CONTRIBUTING.md).
 
@@ -29,7 +31,7 @@ BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStati
 
 To update later, open **Settings → Help → See the latest version**. It opens the latest release in your browser. Install it over the top to keep your games and saves.
 
-The Android 13 version asks for network access, to send the picture to the second phone over your Wi-Fi. The part that runs games can't use it. The Android 10 version never asks for it and also works on newer phones, so pick that one if you'd rather not allow it. Either installs over the other.
+The Android 13 version asks for network access, to connect to a friend's phone over your Wi-Fi. The part that runs games can't use it. It also asks for the camera, only to scan a friend's QR code. The Android 10 version never asks for either and also works on newer phones, so pick that one if you'd rather not allow them. Either installs over the other.
 
 You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most Android phones and tablets from recent years qualify. PSP and PlayStation 2 games need a fast phone. For older 32-bit tablets, you can [make your own build](docs/cores.md#32-bit-tablets).
 
@@ -37,7 +39,7 @@ You need Android 10 or newer, a 64-bit ARM processor and a touchscreen. Most And
 
 **BitCaster doesn't include games or link to any.** Use games you have the right to play, such as homebrew or your own backups.
 
-Nothing to play yet? Try [Robot Hop](demo/README.md), a small test game we made for NES and Game Boy Color.
+Nothing to play yet? Try [Robot Hop](demo/README.md), a small test game we made for NES and Game Boy Color. The NES version has power-ups and up to four players.
 
 Tap **+ Add**, then **Choose files** to pick games, or **Use a games folder** to pick a folder of them. BitCaster adds the games in that folder and its subfolders, and each time you open the app it adds any new ones. On an empty library, **Set up games folder** makes a `Download/BitCaster` folder for you to put games in. You can also share a game to BitCaster, or open one with it, from a file manager or a download.
 
@@ -61,13 +63,35 @@ Tap the cast icon and choose your TV. The game moves to the TV and your device b
 
 This uses Android's wireless display feature, called Smart View on Samsung devices and often Miracast elsewhere. Both your device and your TV need to support it, and some Android devices don't.
 
+## Play in a parked car
+
+With Android Auto, your phone runs the game and is the controller, and the car is the screen. Bluetooth controllers work too, and can pick games from the car's screen.
+
+<p align="center">
+  <img src="docs/images/android-auto.png" width="49%" alt="The Android Auto start screen, drawn as a controller, with four controllers connected">
+  <img src="docs/images/android-auto-game.png" width="49%" alt="Four robots playing Robot Hop on a car-sized screen">
+</p>
+<p align="center"><sub>Real screens from the app, on a simulated car display.</sub></p>
+
+This is a preview. It needs Android 15 or newer and only works while you're parked. Android Auto hides apps from outside Google Play until you [turn on Unknown sources](docs/playing.md#android-auto-preview). Wireless Android Auto can delay the car's sound by about half a second. A USB cable avoids that.
+
+## Play together
+
+NES, SNES, PlayStation and PlayStation 2 games take two players, and some NES games take four.
+
+- **Bluetooth controllers.** Turn one on and it takes a seat. The first time, BitCaster asks how its buttons are laid out. The bar above the game shows who's playing.
+- **A friend's phone over Wi-Fi.** Tap **Play with a friend → Host a game**, and your friend scans the QR code with BitCaster. Their phone becomes a gamepad or, with [Linked Play](docs/playing.md#linked-play-preview), shows the game too. Both phones need the Android 13 version.
+- **A friend's phone over Bluetooth.** This works with either version, on phones that support it.
+
+[How seats and controllers work](docs/playing.md#controllers-and-multiplayer)
+
 ## Tested devices
 
-| Device | TV | What works |
+| Device | Screen | What works |
 | --- | --- | --- |
-| Samsung Galaxy S24 Ultra | Roku TV | Playing and casting |
-| OnePlus 8T | Not tested | Playing |
-| Amazon Fire 7 with LineageOS | Not tested | NES, with a 32-bit build |
+| Samsung Galaxy S24 Ultra | Roku TV, Jeep with Android Auto | Playing, casting, Android Auto and two Bluetooth controllers |
+| OnePlus 8T | Its own | Playing |
+| Amazon Fire 7 with LineageOS | Its own | NES, with a 32-bit build |
 
 Tried it on something else? [Send a device report](https://github.com/lockinflow-sudo/bitcaster/issues/new/choose) and we'll add it.
 
@@ -109,7 +133,7 @@ The released app also includes PSP and PlayStation 2. To build those in, follow 
 
 What we'd like to tackle next:
 
-- Better support for more devices, TVs and controllers
+- Better support for more devices, TVs, cars and controllers
 - [Smartwatches as controllers](docs/smartwatch.md)
 - [More consoles](docs/adding-a-console.md)
 - [An iPhone and iPad version](docs/apple.md), already in development
