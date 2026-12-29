@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BitCaster · Your pocket arcade</title>
-<meta name="description" content="Play your own retro games on an Android phone or tablet, on your TV, or with a friend.">
+<meta name="description" content="Play your own retro games on an Android phone or tablet, on your TV or parked car’s screen, or with a friend.">
 <link rel="icon" href="images/icon.svg"><meta name="theme-color" content="#100e20">
-<meta property="og:title" content="BitCaster · Your pocket arcade"><meta property="og:description" content="Play your own retro games on an Android phone or tablet, on your TV, or with a friend."><meta property="og:type" content="website"><meta property="og:url" content="https://lockinflow-sudo.github.io/bitcaster/"><meta property="og:image" content="https://lockinflow-sudo.github.io/bitcaster/images/cast-to-tv.png"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="BitCaster · Your pocket arcade"><meta property="og:description" content="Play your own retro games on an Android phone or tablet, on your TV or parked car’s screen, or with a friend."><meta property="og:type" content="website"><meta property="og:url" content="https://lockinflow-sudo.github.io/bitcaster/"><meta property="og:image" content="https://lockinflow-sudo.github.io/bitcaster/images/cast-to-tv.png"><meta name="twitter:card" content="summary_large_image">
 <style>
 *{box-sizing:border-box}html,body{margin:0;background:#17102f}h1,h2,h3,p,ul{margin:0}img{display:block;max-width:100%;height:auto}
 .page{--ink:#fbf7ff;--soft:#d7d2eb;--mint:#62ffe0;--gold:#ffd857;--edge:#493b7a;--panel:#120d26;--panel2:#1f1740;overflow-x:clip;background:#17102f;color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -62,10 +62,13 @@ h1{font-size:clamp(50px,6.4vw,80px)}h1 span{color:var(--mint)}
 .ways{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:center}
 .ways ul{list-style:none;padding:0;display:grid;gap:12px}.ways li{color:var(--soft)}.ways strong{display:block;color:var(--ink)}
 .turn{height:236px;display:flex;align-items:center;justify-content:center;gap:14px}.turn .up{width:auto;height:236px}.turn .side{width:236px;min-width:0;flex:0 1 auto}
+.dash{display:grid;padding:10px 10px 22px;border-radius:18px;background:linear-gradient(#2b2540,#0b0916);border:2px solid var(--edge);box-shadow:0 14px 26px #09041e99}
+.dash img{grid-area:1/1;width:100%;border-radius:9px}.dash .game{opacity:0}
 .reel{list-style:none;padding:0;display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:14px}.reel::-webkit-scrollbar{display:none}
 .reel li{position:relative;flex:0 0 100%;scroll-snap-align:center;container-type:inline-size}.reel img{width:100%;border-radius:4.5%/9.7%}
 .reel b{position:absolute;left:25%;width:50%;top:51.7%;transform:translateY(-50%);text-align:center;color:var(--mint);font-size:20px;font-size:7.4cqw;line-height:1.1;letter-spacing:-.02em;text-shadow:0 0 18px #62ffe080}
 .dots{display:flex;justify-content:center;margin-top:6px}.dots button{width:28px;height:32px;padding:0;border:0;background:none;cursor:pointer}.dots button:before{content:"";display:block;width:9px;height:9px;margin:auto;border-radius:9px;background:#6351a6;transition:.25s}.dots [aria-current=true]:before{width:20px;background:var(--mint)}
+.ride{display:grid;gap:14px}
 .links{display:flex;flex-wrap:wrap;gap:8px 22px}.links a{padding:6px 0}
 footer{padding:6px 0 30px;font-size:16px;color:var(--soft)}
 
@@ -74,7 +77,8 @@ footer{padding:6px 0 30px;font-size:16px;color:var(--soft)}
  .deck{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:52px;padding:40px 0 30px}.mod{padding:28px}
  .gold{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:44px;grid-template-rows:auto auto auto 1fr}
  .gold>:not(.zap){grid-column:1}.gold>.play:not(.zap){grid-column:2;grid-row:1/5}
- .wide{grid-column:1/-1}
+ .wide,.car{grid-column:1/-1}
+ .car{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:44px;align-items:center}
 }
 @media(min-width:1000px){.ways{grid-template-columns:236px minmax(0,1fr)}}
 
@@ -86,6 +90,7 @@ footer{padding:6px 0 30px;font-size:16px;color:var(--soft)}
  .turn{display:grid}.turn img{grid-area:1/1;margin:auto;animation:8s ease-in-out infinite}.turn .up{animation-name:up}.turn .side{animation-name:side;opacity:0}
  .js .trace{stroke-dasharray:100;stroke-dashoffset:100}.js .in .trace{stroke-dashoffset:0;transition:stroke-dashoffset 1.1s .35s ease-in-out}
  .in .spark{animation:zap 4.5s .35s infinite}.in .r .spark{animation-delay:.6s}
+ .dash .game{animation:drive 10s ease-in-out infinite}
  .console{animation:float 6s ease-in-out infinite}
  .bot.go{animation:hop .62s cubic-bezier(.3,0,.7,1)}
 }
@@ -94,6 +99,7 @@ footer{padding:6px 0 30px;font-size:16px;color:var(--soft)}
 @keyframes zap{0%{stroke-dashoffset:10}32%,100%{stroke-dashoffset:-101}}
 @keyframes up{0%,40%,100%{transform:none;opacity:1}50%,90%{transform:rotate(90deg);opacity:0}}
 @keyframes side{0%,40%,100%{transform:rotate(-90deg);opacity:0}50%,90%{transform:none;opacity:1}}
+@keyframes drive{0%,42%,100%{opacity:0}50%,92%{opacity:1}}
 @keyframes float{50%{transform:rotate(-4deg) translateY(-8px)}}
 </style></head>
 <body><div class="page">
@@ -137,6 +143,14 @@ footer{padding:6px 0 30px;font-size:16px;color:var(--soft)}
    <div class="phone two"><div class="screen"><svg class="scene" viewBox="0 0 120 100" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path fill="#38b6ff" d="M-60 0h240v100H-60z"/><path fill="#ffd857" d="M92 10h12v12H92z"/><path fill="#fff" d="M14 16h20v4h6v4H8v-4h6zM60 28h14v3h5v3H55v-3h5z"/><path fill="#0a8d94" d="M-60 82V66h20v-8h30v8h30v-6h24v-8h28v8h20v6h40v-8h28v24z"/><path fill="#35cf4a" d="M-60 82h240v5H-60z"/><path fill="#e07a34" d="M-60 87h240v13H-60z"/><path stroke="#a94d1b" d="M-60 93.500h240M10 87v6M34 87v6M58 87v6M82 87v6M106 87v6M22 94v6M46 94v6M70 94v6M94 94v6"/><g class="gem"><path fill="#fff" d="M35 34h6v6h-6z"/><path fill="#ffd857" d="M81 34h6v6h-6z"/></g><g class="bot r1" ><g transform="translate(30 62)"><path fill="#62ffe0" d="M2 0h12v2h2v8H0V2h2zM2 12h12v4H2zM2 18h4v2H2zM10 18h4v2h-4z"/><path fill="#17102f" d="M3 4h10v4H3z"/><path fill="#fff" d="M5 5h2v2H5zM9 5h2v2H9z"/></g></g><g class="bot r2" ><g transform="translate(76 62)"><path fill="#ffd857" d="M2 0h12v2h2v8H0V2h2zM2 12h12v4H2zM2 18h4v2H2zM10 18h4v2h-4z"/><path fill="#17102f" d="M3 4h10v4H3z"/><path fill="#fff" d="M5 5h2v2H5zM9 5h2v2H9z"/></g></g></svg><i>P2</i></div><div class="keys"><svg class="pad" viewBox="0 0 36 36" aria-hidden="true"><path d="M12 0h12v12h12v12H24v12H12V24H0V12h12z"/></svg><button class="jump" type="button" data-r="r2" aria-label="Player 2 jump">A</button></div></div>
   </div></div><p class="hint">Go on, press A.</p></div>
   <div class="words"><p>The same game on both phones over your Wi‑Fi, so you each get your own screen. It’s for two players, both on Android 13 or newer. Sound comes from the host’s phone.</p><p aria-hidden="true">Cast to your TV and use your phones as the gamepads. Bluetooth gamepads work too, and some NES games take up to four players.</p></div>
+ </section>
+
+ <section class="mod car" id="car">
+  <div class="dash"><img src="images/android-auto.webp" width="1024" height="576" alt="A car’s screen showing BitCaster’s start screen, with four gamepads connected"><img class="game" src="images/android-auto-game.webp" width="1024" height="576" alt="The same screen with four robots playing Robot Hop"></div>
+  <div class="ride"><h2>Parked? Play on the car’s screen.</h2>
+   <p>With Android Auto, your phone runs the game and becomes the gamepad. The car is your screen and speakers.</p>
+   <p>Bluetooth gamepads work too, and can pick the next game right from the car’s screen.</p>
+   <p>This is a preview. It only works while you’re parked, and needs Android 15 or newer and <a href="https://github.com/lockinflow-sudo/bitcaster/blob/main/docs/playing.md#android-auto-preview">a one‑time setup</a>.</p></div>
  </section>
 
  <section class="mod">
