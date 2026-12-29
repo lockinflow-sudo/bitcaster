@@ -104,7 +104,7 @@ footer{padding:6px 0 30px;font-size:16px;color:var(--soft)}
   <h1>Your pocket <span>arcade.</span></h1>
   <p>Play your own retro games and homebrew on an Android phone or tablet with BitCaster.</p>
   <div class="get"><a class="button" id="get" href="https://github.com/lockinflow-sudo/bitcaster/releases/latest/download/BitCaster.apk"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 3v12M6.500 10l5.500 5.500 5.500-5.500M3 16v5h18v-5"/></svg>Free Android download</a></div>
-  <p class="meta" id="need">Android 13 or newer · 37 MB</p>
+  <p class="meta" id="need">Android 13 or newer · 38 MB</p>
   <p class="meta" id="other">Android 10 to 12? <a href="https://github.com/lockinflow-sudo/bitcaster/releases/latest/download/BitCaster-Android-10.apk">Get this version</a></p>
  </div><img class="console" src="images/landscape.png" width="1200" height="547" alt="BitCaster on a phone held sideways, with a game between purple circuit-board controls"></main>
 </div>
@@ -185,7 +185,7 @@ draw();if('ResizeObserver'in window)new ResizeObserver(draw).observe(m)});
 const show=e=>{e.classList.add('in');if(e==card){setTimeout(hop,900,'r1');setTimeout(hop,1300,'r2')}};
 if('IntersectionObserver'in window){const o=new IntersectionObserver(l=>l.forEach(x=>{if(x.isIntersecting){o.unobserve(x.target);show(x.target)}}),{threshold:.12});$('.mod').forEach(e=>o.observe(e))}else $('.mod').forEach(show);
 // Offer Android 10 to 12 the version that runs there. Browsers that don't say keep the main download.
-const u=navigator.userAgentData;if(u&&u.platform=='Android')u.getHighEntropyValues(['platformVersion']).then(v=>{const n=parseInt(v.platformVersion);if(n>=10&&n<13){const g=document.getElementById('get'),a=document.querySelector('#other a'),h=g.href;g.href=a.href;a.href=h;document.getElementById('need').textContent='For your Android '+n+' · 37 MB';document.getElementById('other').firstChild.data='Android 13 or newer? '}}).catch(()=>{});
+const u=navigator.userAgentData;if(u&&u.platform=='Android')u.getHighEntropyValues(['platformVersion']).then(v=>{const n=parseInt(v.platformVersion);if(n>=10&&n<13){const g=document.getElementById('get'),a=document.querySelector('#other a'),h=g.href;g.href=a.href;a.href=h;document.getElementById('need').textContent='For your Android '+n+' · 38 MB';document.getElementById('other').firstChild.data='Android 13 or newer? '}}).catch(()=>{});
 })()
 </script>
 </div></body></html>

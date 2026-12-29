@@ -7,6 +7,7 @@ How the controls and settings work. To install the app and add games, start with
 Use a phone running Android 15 or later and a compatible Android Auto head unit while parked. The game and saves stay on the phone.
 
 1. Add games to BitCaster on the phone. If you want a physical gamepad, pair it with the phone.
+   Android Auto hides apps that didn’t come from Google Play. The first time, open Android Auto’s settings on the phone, tap **Version** until it offers developer settings, then choose **⋮ → Developer settings → Unknown sources**.
 2. Open BitCaster from the Android Auto launcher. The dashboard shows a controller, your phone's name and **Choose a game on your phone**.
 3. Open BitCaster on the same phone and start or resume a game. The dashboard shows the game. The phone shows the touch controller. Keep BitCaster open on the phone for gamepad input.
 4. Use the phone's menu key, or swipe back, to pause. The menu opens on the phone and the dashboard shows **Paused**. If you leave BitCaster on the phone while the menu is open, it moves to the dashboard. Exit the game before disconnecting.
