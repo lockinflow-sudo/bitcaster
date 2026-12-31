@@ -4,9 +4,9 @@
 
 **Bring your own ROMs. Play them on your Android device, or put the game on a TV or your parked car's screen and use the device as the controller.**
 
-**[See what it does](https://lockinflow-sudo.github.io/bitcaster/)**
+**[Get BitCaster for Android](https://lockinflow-sudo.github.io/bitcaster/)** · **[Watch the 1-minute trailer on YouTube](https://youtu.be/hB0NcXiVB-Q)**
 
-![A game on a TV, with the phone beside it showing the controller](docs/images/cast-to-tv.png)
+[![Watch the BitCaster trailer on YouTube — a phone controls Robot Hop on a TV](docs/images/bitcaster-trailer.webp)](https://youtu.be/hB0NcXiVB-Q)
 
 BitCaster plays NES, Game Boy, Game Boy Color, Game Boy Advance, SNES, PlayStation, PlayStation 2 and PSP games. You can use touch, a Bluetooth controller, tilt, or **Active Play**, which turns real jumping and running into button presses.
 

@@ -26,6 +26,9 @@ h1{font-size:clamp(50px,6.4vw,80px)}h1 span{color:var(--mint)}
 .button:active{transform:translateY(4px);box-shadow:0 1px #269888}
 .hero .meta{margin-top:18px;font-size:16px}.hero .meta+.meta{margin-top:4px}
 .console{width:96%;margin:auto;transform:rotate(-6deg);filter:drop-shadow(0 24px 18px #09041e99)}
+.trailer{display:grid;justify-items:center;gap:clamp(24px,4vw,42px)}
+.trailer span{display:inline-flex;align-items:center;gap:9px;min-height:44px;text-decoration:underline}
+.trailer:hover{color:var(--ink)}
 .ridge{display:block;width:100%;margin-bottom:-1px}
 
 /* Rest */
@@ -112,7 +115,11 @@ footer{padding:6px 0 30px;font-size:16px;color:var(--soft)}
   <div class="get"><a class="button" id="get" href="https://github.com/lockinflow-sudo/bitcaster/releases/latest/download/BitCaster.apk"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 3v12M6.500 10l5.500 5.500 5.500-5.500M3 16v5h18v-5"/></svg>Free Android download</a></div>
   <p class="meta" id="need">Android 13 or newer · 38 MB</p>
   <p class="meta" id="other">Android 10 to 12? <a href="https://github.com/lockinflow-sudo/bitcaster/releases/latest/download/BitCaster-Android-10.apk">Get this version</a></p>
- </div><img class="console" src="images/landscape.png" width="1200" height="547" alt="BitCaster on a phone held sideways, with a game between purple circuit-board controls"></main>
+ </div>
+ <a class="trailer" href="https://youtu.be/hB0NcXiVB-Q">
+  <img class="console" src="images/landscape.png" width="1200" height="547" alt="">
+  <span><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M3 1v16l13-8z"/></svg>Watch on YouTube (1 min)</span>
+ </a></main>
 </div>
 <svg class="ridge" viewBox="0 0 360 23" aria-hidden="true"><path fill="#392266" d="M0 6h16v4h8v4h50v-4h10V6h10V2h18v5h9v5h12v4h106v-6h10V5h13V1h20v5h9v5h14v6h55v6H0Z"/><path fill="#17102f" d="M0 2h11v5h9v4h11v4h12v4h98v-4h15v-5h16V6h24v5h11v4h12v4h88v-4h11v-5h12V6h13V2h17v21H0Z"/></svg></div>
 
